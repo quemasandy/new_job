@@ -1,36 +1,29 @@
-import { differenceInCalendarDays } from 'date-fns'
 import { and, asc, eq, inArray, or } from 'drizzle-orm'
 import { opportunityKey } from '../../domain/key'
-import { toUsdMonth } from '../../domain/money'
 import {
   CLOSE_REASON_LABELS, STAGE_LABELS, SUBSTATES, SUBSTATE_LABELS,
   type CloseReason, type OpportunityKind, type Stage, type Substate, type TaskDraft,
 } from '../../domain/pipeline'
-import {
-  DEFAULT_THRESHOLD, DEFAULT_WEIGHTS, computeScore, qualify, type Qualification, type SubScores,
-} from '../../domain/qualification'
-import { evaluateRules, type LeadFacts, type RuleBlocker, type RuleResult } from '../../domain/rules'
+import { DEFAULT_THRESHOLD, type Qualification, type SubScores } from '../../domain/qualification'
+import type { RuleBlocker, RuleResult } from '../../domain/rules'
 import { normalizeUrl } from '../../domain/url'
 import type { DB } from '../client'
-import { blockers, companies, opportunities, strategies } from '../schema'
-import type { Blocker, Company, CompanyList, NewOpportunity, Opportunity } from '../schema'
+import { blockers, opportunities, strategies } from '../schema'
+import type { Blocker, NewOpportunity, Opportunity } from '../schema'
 import { leadRefs, logActivity, type ActivityAuthor, type AuthorOpts } from './activities'
 import { findOrCreateCompany } from './companies'
 import {
   atomically, completeResolveTasks, insertTask, loadOpportunity, openBlockersOf, openTasksOf, setTaskStatus,
   stageTask, syncBlockerTasks,
 } from './opportunity-tasks'
-import { acceptedCompanyList } from './opportunity-views'
+import { THRESHOLD, evaluateOpportunity, usdMonthOf } from './opportunity-evaluation'
 import { getSettings } from './settings'
-import { getStrategy } from './strategies'
 
 export { ensureStageTask, hasOpenTask, syncBlockerTasks } from './opportunity-tasks'
+export { buildLeadFacts } from './opportunity-evaluation'
 export { getOpportunityDetail, listPipeline } from './opportunity-views'
 export type { ActivityAuthor } from './activities'
 export type { OpportunityDetail, PipelineCard, PipelineFilter } from './opportunity-views'
-
-/** Pseudo rule id of the strategy's score threshold (approvable like a rule). */
-const THRESHOLD = 'threshold'
 
 function substatesOf(stage: Stage): readonly Substate[] {
   return stage in SUBSTATES ? SUBSTATES[stage as keyof typeof SUBSTATES] : []
@@ -149,30 +142,6 @@ const SALARY_KEYS: readonly FactKey[] = ['salaryMin', 'salaryMax', 'salaryCurren
 
 const sameValue = (a: unknown, b: unknown) => JSON.stringify(a ?? null) === JSON.stringify(b ?? null)
 
-/** Rule facts of a lead. `list` counts only when accepted; missing data stays null. */
-export function buildLeadFacts(
-  opp: Opportunity,
-  company: Company,
-  list: CompanyList | null,
-  now: Date,
-): LeadFacts {
-  return {
-    days_since_posted: opp.postedAt ? differenceInCalendarDays(now, opp.postedAt) : null,
-    remote_from_country: opp.remoteFromCountry,
-    contract_modes: opp.contractModes,
-    salary_usd_month: opp.salaryUsdMonth,
-    reputation_rating: company.reputationRating,
-    reputation_reviews: company.reputationReviews,
-    verified_official: opp.verified,
-    company_list: list?.status === 'accepted' ? list.list : 'none',
-    company_is_consultancy: company.isConsultancy,
-    industry: company.industry,
-    role_type: opp.roleType,
-    seniority: opp.seniority,
-    opportunity_kind: opp.kind,
-  }
-}
-
 export type QualifiedOpportunity = { opportunity: Opportunity; qualification: Qualification }
 
 /**
@@ -195,15 +164,7 @@ export function updateFacts(
 
     const set: Partial<NewOpportunity> = { ...patch, updatedAt: now }
     if (given.some((k) => SALARY_KEYS.includes(k))) {
-      const s = { ...opp, ...patch }
-      const settings = getSettings(db)
-      set.salaryUsdMonth = s.salaryCurrency && s.salaryPeriod
-        ? toUsdMonth(
-          { min: s.salaryMin, max: s.salaryMax, currency: s.salaryCurrency, period: s.salaryPeriod },
-          settings.fxRates,
-          settings.hoursPerMonth,
-        )
-        : null
+      set.salaryUsdMonth = usdMonthOf(getSettings(db), { ...opp, ...patch })
     }
     db.update(opportunities).set(set).where(eq(opportunities.id, id)).run()
     logActivity(db, {
@@ -278,16 +239,7 @@ function runRequalify(
   const author = opts.author ?? 'me'
   return atomically(db, () => {
     const opp = loadOpportunity(db, id)
-    const company = db.select().from(companies).where(eq(companies.id, opp.companyId)).get()!
-    const strategy = opp.strategyId !== null ? getStrategy(db, opp.strategyId) : null
-    const facts = buildLeadFacts(opp, company, acceptedCompanyList(db, opp.strategyId, opp.companyId), now)
-    const result = evaluateRules(facts, strategy?.rules ?? [], opp.approvedRuleIds)
-    const score = opp.subScores
-      ? computeScore(opp.subScores, strategy?.weights ?? DEFAULT_WEIGHTS, result.points)
-      : null
-    const scoreForQualify = opp.approvedRuleIds.includes(THRESHOLD) ? null : score
-    const threshold = strategy?.threshold ?? DEFAULT_THRESHOLD
-    const qualification: Qualification = { ...qualify(result, scoreForQualify, threshold), score }
+    const { result, score, qualification, scoreForQualify, threshold } = evaluateOpportunity(db, opp, now)
     const changed = qualificationKey(opp.qualification) !== qualificationKey(qualification)
     // Lowered when the low-priority rule starts firing; a priority the user raised later is kept.
     const lowerPriority = result.lowPriority && !opp.ruleResult?.lowPriority
