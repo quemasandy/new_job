@@ -8,7 +8,7 @@ import { Badge } from '../ui/badge'
 import { Button } from '../ui/button'
 import { Field, Textarea } from '../ui/field'
 import { Empty, TodaySection } from './section'
-import { formatDay } from './labels'
+import { formatDay } from '@/lib/format'
 
 function LeadLink({ lead }: { lead: TodayLeadItem }) {
   return (

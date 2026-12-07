@@ -4,7 +4,7 @@ import { getDb } from '@/db/client'
 import { loadTodayData } from '@/db/repo/today-data'
 import { AgentSection, StalledSection } from '@/components/today/agent-and-stalled'
 import { DecisionsSection } from '@/components/today/decisions'
-import { formatDay } from '@/components/today/labels'
+import { formatDay } from '@/lib/format'
 import { TasksSection } from '@/components/today/tasks'
 
 async function Today() {
