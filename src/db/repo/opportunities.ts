@@ -368,7 +368,7 @@ function applyQualification(
   syncBlockerTasks(db, opp.id, now)
 }
 
-type Reevaluation = { changed: number; wouldDiscard: number }
+export type Reevaluation = { changed: number; wouldDiscard: number }
 
 /** Requalifies the given leads as a re-evaluation (never closing one) and returns the counts. */
 function requalifyAll(db: DB, ids: number[], author: ActivityAuthor, now: Date): Reevaluation {

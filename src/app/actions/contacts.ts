@@ -1,5 +1,6 @@
 'use server'
 
+import { revalidatePath } from 'next/cache'
 import { z } from 'zod'
 import { getDb } from '@/db/client'
 import { addContact, linkContact } from '@/db/repo/contacts'
@@ -45,6 +46,19 @@ export async function linkContactAction(opportunityId: number, contactId: number
     const id = idSchema.parse(opportunityId)
     linkContact(getDb(), id, idSchema.parse(contactId))
     refreshLead(id, { broad: false, extra: ['/contactos'] })
+    return { ok: true }
+  } catch (e) {
+    return failure(e)
+  }
+}
+
+const newContactSchema = contactSchema.extend({ companyId: idSchema })
+
+/** Creates a contact of any company from the Contactos page. */
+export async function createContactAction(input: z.input<typeof newContactSchema>): Promise<{ ok: true } | ActionError> {
+  try {
+    addContact(getDb(), newContactSchema.parse(input))
+    revalidatePath('/contactos')
     return { ok: true }
   } catch (e) {
     return failure(e)

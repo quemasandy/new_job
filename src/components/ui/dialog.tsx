@@ -8,10 +8,12 @@ export type DialogProps = {
   onClose: () => void
   title: string
   children: ReactNode
+  /** Roomier modal for long forms. */
+  wide?: boolean
 }
 
 /** Modal on the native <dialog>: focus trap, Escape and backdrop come from the browser. */
-export function Dialog({ open, onClose, title, children }: DialogProps) {
+export function Dialog({ open, onClose, title, children, wide = false }: DialogProps) {
   const ref = useRef<HTMLDialogElement>(null)
   const titleId = useId()
 
@@ -30,7 +32,7 @@ export function Dialog({ open, onClose, title, children }: DialogProps) {
       onClick={(e) => {
         if (e.target === ref.current) onClose()
       }}
-      className="m-auto w-[min(32rem,calc(100vw-1.5rem))] rounded-lg border border-line bg-surface p-0 text-ink shadow-xl"
+      className={`m-auto max-h-[calc(100dvh-1.5rem)] overflow-y-auto ${wide ? 'w-[min(44rem,calc(100vw-1.5rem))]' : 'w-[min(32rem,calc(100vw-1.5rem))]'} rounded-lg border border-line bg-surface p-0 text-ink shadow-xl`}
     >
       {open ? (
         <div className="p-5">

@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { formatDay, formatDue, formatUsdMonth, overdueBy, toLocalInput } from './format'
+import { formatDay, formatDue, formatReevaluation, formatReputation, formatSchedule, formatUsdMonth, overdueBy, toLocalInput } from './format'
 
 describe('formatUsdMonth', () => {
   it('groups thousands with a dot, always', () => {
@@ -21,5 +21,18 @@ describe('date helpers (es)', () => {
     expect(overdueBy(d, now)).toBe('hace 3 días')
     expect(overdueBy(new Date(2026, 11, 9, 9), now)).toBe('hace 1 día')
     expect(overdueBy(new Date(2026, 11, 10, 8), now)).toBe('hoy')
+  })
+})
+
+describe('strategy and company formats', () => {
+  it('formats schedule, reputation and the re-evaluation message', () => {
+    expect(formatSchedule({ days: [6, 3], time: '10:00' })).toBe('mié y sáb · 10:00')
+    expect(formatSchedule({ days: [0, 1, 5], time: '08:30' })).toBe('lun, vie y dom · 08:30')
+    expect(formatSchedule({ days: [2], time: '09:00' })).toBe('mar · 09:00')
+    expect(formatSchedule({ days: [], time: '09:00' })).toBe('Sin días')
+    expect(formatReputation(4.2, 310)).toBe('4,2 ★ (310)')
+    expect(formatReputation(4, null)).toBe('4,0 ★')
+    expect(formatReevaluation({ changed: 3, wouldDiscard: 1 }))
+      .toBe('Reevaluadas: 3 con cambios · 1 quedarían descartadas (tienen un bloqueo para que confirmes)')
   })
 })

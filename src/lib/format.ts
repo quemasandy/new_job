@@ -42,3 +42,28 @@ export function formatDateTime(d: Date): string {
 export function toDateInput(d: Date): string {
   return format(d, 'yyyy-MM-dd')
 }
+
+const WEEKDAYS_ES = ['dom', 'lun', 'mar', 'mié', 'jue', 'vie', 'sáb'] as const
+export const WEEKDAY_ORDER = [1, 2, 3, 4, 5, 6, 0] as const
+
+/** Three-letter Spanish weekday for JS `getDay()` numbering (0 = domingo). */
+export const weekdayShort = (day: number): string => WEEKDAYS_ES[day] ?? ''
+
+/** "mié y sáb · 10:00" (days by JS getDay(), 0 = domingo); no days ⇒ "Sin días". */
+export function formatSchedule(schedule: { days: number[]; time: string }): string {
+  const names = WEEKDAY_ORDER.filter((d) => schedule.days.includes(d)).map(weekdayShort)
+  if (names.length === 0) return 'Sin días'
+  const days = names.length === 1 ? names[0] : `${names.slice(0, -1).join(', ')} y ${names.at(-1)}`
+  return `${days} · ${schedule.time}`
+}
+
+/** "4,2 ★ (310)" — the rating with a decimal comma, reviews when known. */
+export function formatReputation(rating: number, reviews: number | null): string {
+  const r = new Intl.NumberFormat('es', { minimumFractionDigits: 1, maximumFractionDigits: 1 }).format(rating)
+  return reviews === null ? `${r} ★` : `${r} ★ (${reviews})`
+}
+
+/** Outcome of a re-evaluation; no lead is closed by it. */
+export function formatReevaluation({ changed, wouldDiscard }: { changed: number; wouldDiscard: number }): string {
+  return `Reevaluadas: ${changed} con cambios · ${wouldDiscard} quedarían descartadas (tienen un bloqueo para que confirmes)`
+}

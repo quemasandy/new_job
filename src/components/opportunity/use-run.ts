@@ -8,11 +8,11 @@ export function useRun() {
   const [error, setError] = useState<string | null>(null)
   const [pending, start] = useTransition()
 
-  function run(action: () => Promise<{ ok: true } | ActionError>, onOk?: () => void) {
+  function run<T extends { ok: true }>(action: () => Promise<T | ActionError>, onOk?: (result: T) => void) {
     setError(null)
     start(async () => {
       const r = await action()
-      if (r.ok) onOk?.()
+      if (r.ok) onOk?.(r)
       else setError(r.error)
     })
   }

@@ -1,5 +1,5 @@
 import { and, asc, count, eq, ne } from 'drizzle-orm'
-import { companies, companyLists, opportunities } from '../schema'
+import { companies, companyLists, opportunities, strategies } from '../schema'
 import type { Company, CompanyList, NewCompany } from '../schema'
 import type { DB } from '../client'
 
@@ -98,4 +98,18 @@ export function listCompanyLists(db: DB, strategyId: number): (CompanyList & { c
 export function removeCompanyFromList(db: DB, strategyId: number, companyId: number): void {
   db.delete(companyLists)
     .where(and(eq(companyLists.strategyId, strategyId), eq(companyLists.companyId, companyId))).run()
+}
+
+/** Every company list entry of every strategy, for the Empresas table. */
+export function listAllCompanyLists(
+  db: DB,
+): { companyId: number; strategyId: number; strategyName: string; list: CompanyList['list']; status: CompanyList['status'] }[] {
+  return db.select({
+    companyId: companyLists.companyId,
+    strategyId: companyLists.strategyId,
+    strategyName: strategies.name,
+    list: companyLists.list,
+    status: companyLists.status,
+  }).from(companyLists).innerJoin(strategies, eq(companyLists.strategyId, strategies.id))
+    .orderBy(asc(strategies.id)).all()
 }

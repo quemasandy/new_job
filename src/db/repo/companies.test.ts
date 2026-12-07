@@ -3,7 +3,7 @@ import { opportunities } from '../schema'
 import { createTestDb } from '../testing'
 import {
   DuplicateCompanyError, createCompany, findOrCreateCompany, listCompanies, listCompanyLists,
-  removeCompanyFromList, setCompanyList, updateCompany,
+  listAllCompanyLists, removeCompanyFromList, setCompanyList, updateCompany,
 } from './companies'
 import { listStrategies } from './strategies'
 
@@ -72,5 +72,17 @@ describe('companies', () => {
     expect(listCompanyLists(db, s)).toEqual([])
     expect(listCompanies(db).map((x) => x.name)).toEqual(['Acme'])
     removeCompanyFromList(db, s, c.id)
+  })
+
+  it('listAllCompanyLists names the strategy of each entry', () => {
+    const db = createTestDb()
+    const [a, b] = listStrategies(db)
+    const c = createCompany(db, { name: 'Acme' })
+    setCompanyList(db, a.id, c.id, 'included')
+    setCompanyList(db, b.id, c.id, 'excluded', 'suggested')
+    expect(listAllCompanyLists(db)).toEqual([
+      { companyId: c.id, strategyId: a.id, strategyName: a.name, list: 'included', status: 'accepted' },
+      { companyId: c.id, strategyId: b.id, strategyName: b.name, list: 'excluded', status: 'suggested' },
+    ])
   })
 })
