@@ -5,6 +5,7 @@ import {
   type CloseReason, type OpportunityKind, type Stage, type Substate, type TaskDraft,
 } from '../../domain/pipeline'
 import { DEFAULT_THRESHOLD, type Qualification, type SubScores } from '../../domain/qualification'
+import { ruleOutcomeMode } from '../../domain/rule-scope'
 import type { RuleBlocker, RuleResult } from '../../domain/rules'
 import { normalizeUrl } from '../../domain/url'
 import type { DB } from '../client'
@@ -341,13 +342,19 @@ function applyQualification(
   { author, fromReevaluation }: { author: ActivityAuthor; fromReevaluation: boolean },
   now: Date,
 ): void {
+  const mode = ruleOutcomeMode(opp.stage)
+  if (mode === 'record') {
+    // Already applied: the evaluation is only stored; keep "Resolver bloqueos" in step with what is open.
+    syncBlockerTasks(db, opp.id, now)
+    return
+  }
   // Confirmations still awaiting the user stay open while their culprit holds, even when another
   // blocker currently hides the discard; a discard awaiting confirmation is never applied silently.
   const open = openBlockersOf(db, opp.id)
   const pending = culprits.filter((c) => open.some((b) => b.kind === 'approval' && b.ruleId === c.ruleId))
   let desired: DesiredBlocker[] = [...result.blockers, ...pending]
   if (q.kind === 'discard') {
-    if (!fromReevaluation && pending.length === 0) {
+    if (mode === 'full' && !fromReevaluation && pending.length === 0) {
       closeOpportunity(db, opp.id, 'discarded', { note: q.reason, author }, now)
       return
     }
