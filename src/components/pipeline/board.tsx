@@ -7,6 +7,7 @@ import {
 import { useState } from 'react'
 import type { PipelineCard } from '@/db/repo/opportunity-views'
 import { STAGE_LABELS, STAGES, type Stage } from '@/domain/pipeline'
+import { buildDndText } from './dnd-announcements'
 import { CardPreview, LeadCard, type CardActions } from './card'
 import { CloseDialog } from './close-dialog'
 import { MoveDialog, type MoveRequest } from './move-dialog'
@@ -61,6 +62,11 @@ export function Board({ cards, defaults, now }: { cards: PipelineCard[]; default
     useSensor(KeyboardSensor, { coordinateGetter: columnJump }),
   )
 
+  const dndText = buildDndText((id) => {
+    const c = cards.find((x) => x.id === id)
+    return c ? { title: c.title, stage: c.stage } : undefined
+  })
+
   const actions: CardActions = {
     onMove: (card, to) => setMove({ card, to }),
     onClose: (card) => setClosing(card),
@@ -79,7 +85,7 @@ export function Board({ cards, defaults, now }: { cards: PipelineCard[]; default
 
   return (
     <>
-      <DndContext sensors={sensors} onDragStart={onDragStart} onDragEnd={onDragEnd} onDragCancel={() => setDragged(null)}>
+      <DndContext sensors={sensors} accessibility={dndText} onDragStart={onDragStart} onDragEnd={onDragEnd} onDragCancel={() => setDragged(null)}>
         <div className="-mx-4 overflow-x-auto px-4 pb-3 sm:-mx-6 sm:px-6" tabIndex={-1}>
           <div className="flex snap-x snap-proximity items-start gap-3">
             {STAGES.map((s) => (
