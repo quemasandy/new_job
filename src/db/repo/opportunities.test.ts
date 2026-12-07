@@ -424,6 +424,50 @@ describe('reevaluateStrategy', () => {
     expect(confirmRuleIds(db, opp.id)).toEqual(['threshold'])
   })
 
+  describe('a pending threshold confirmation behind a validation blocker', () => {
+    /** Qualified lead, score 65, threshold raised to 70 ⇒ open "threshold" confirm; then verified = false. */
+    function maskedThreshold() {
+      const { db, general } = setup()
+      const opp = create(db)
+      updateFacts(db, opp.id, goodFacts(), {}, NOW)
+      setScores(db, opp.id, subs(65), {}, NOW)
+      updateStrategy(db, general.id, { threshold: 70 })
+      reevaluateStrategy(db, general.id, {}, NOW)
+      const [confirm] = openBlockers(db, opp.id)
+      expect(confirm).toMatchObject({ kind: 'approval', ruleId: 'threshold' })
+      const { opportunity, qualification } = updateFacts(db, opp.id, { verified: false }, {}, addDays(NOW, 1))
+      expect(qualification.kind).toBe('needs_validation')
+      expect(opportunity.status).toBe('active')
+      expect(openBlockers(db, opp.id).map((b) => b.kind).sort()).toEqual(['approval', 'validation'])
+      expect(openBlockers(db, opp.id).find((b) => b.kind === 'approval')!.id).toBe(confirm.id)
+      return { db, opp, confirm }
+    }
+
+    it('stays open while hidden, so clearing the validation by facts does not close the lead', () => {
+      const { db, opp, confirm } = maskedThreshold()
+      const { opportunity, qualification } = updateFacts(db, opp.id, { verified: true }, {}, LATER)
+      expect(qualification).toMatchObject({ kind: 'discard', reason: 'Puntaje 65 < umbral 70' })
+      expect(opportunity).toMatchObject({ status: 'active', stage: 'qualified' })
+      expect(openBlockers(db, opp.id).map((b) => b.id)).toEqual([confirm.id])
+    })
+
+    it('stays open when the validation blocker is resolved the Task 10 way', () => {
+      const { db, opp, confirm } = maskedThreshold()
+      const validation = openBlockers(db, opp.id).find((b) => b.kind === 'validation')!
+      expect(keepDespite(db, validation, LATER).kind).toBe('discard')
+      expect(get(db, opp.id)).toMatchObject({ status: 'active', stage: 'qualified' })
+      expect(openBlockers(db, opp.id).map((b) => b.id)).toEqual([confirm.id])
+    })
+
+    it('is resolved as "Ya no aplica" once the score no longer falls below the threshold', () => {
+      const { db, opp, confirm } = maskedThreshold()
+      setScores(db, opp.id, subs(80), {}, LATER)
+      expect(db.select().from(blockers).where(eq(blockers.id, confirm.id)).get())
+        .toMatchObject({ resolvedAt: LATER, resolutionNote: 'Ya no aplica' })
+      expect(get(db, opp.id).status).toBe('active')
+    })
+  })
+
   it('re-evaluating unchanged leads logs no new qualification activity', () => {
     const { db, general } = setup()
     const a = create(db, { title: 'A' })

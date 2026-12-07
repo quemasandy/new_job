@@ -328,7 +328,8 @@ function runRequalify(
     }
 
     if (opp.status === 'active') {
-      const culprits = qualification.kind === 'discard' ? confirmBlockers(result, scoreForQualify, threshold) : []
+      // Computed whatever the kind: a validation blocker hides a score below the threshold from qualify().
+      const culprits = confirmBlockers(result, scoreForQualify, threshold)
       applyQualification(db, opp, result, qualification, culprits, {
         author, fromReevaluation: opts.fromReevaluation ?? false,
       }, now)
@@ -347,8 +348,8 @@ const NEXT_STEPS: Record<DesiredBlocker['kind'], string> = {
 
 /**
  * One "would discard — confirm" blocker per culprit: every fired discard rule, plus the threshold
- * whenever the (unapproved) score is below it — even alongside discarding rules, so confirming
- * those rules can't let the score close the lead unasked.
+ * whenever the (unapproved) score is below it — even alongside discarding rules or behind
+ * validation blockers, so confirming or resolving those can't let the score close the lead unasked.
  */
 function confirmBlockers(result: RuleResult, score: number | null, threshold: number): DesiredBlocker[] {
   const rules: DesiredBlocker[] = result.fired.filter((f) => f.effect === 'discard').map((f) => ({
@@ -395,13 +396,13 @@ function applyQualification(
   { author, fromReevaluation }: { author: ActivityAuthor; fromReevaluation: boolean },
   now: Date,
 ): void {
-  let desired: DesiredBlocker[] = result.blockers
+  // Confirmations still awaiting the user stay open while their culprit holds, even when another
+  // blocker currently hides the discard; a discard awaiting confirmation is never applied silently.
+  const open = openBlockersOf(db, opp.id)
+  const pending = culprits.filter((c) => open.some((b) => b.kind === 'approval' && b.ruleId === c.ruleId))
+  let desired: DesiredBlocker[] = [...result.blockers, ...pending]
   if (q.kind === 'discard') {
-    // A discard already awaiting the user's confirmation (for any current culprit) is never applied silently.
-    const open = openBlockersOf(db, opp.id)
-    const awaitingConfirmation = culprits
-      .some((c) => open.some((b) => b.kind === 'approval' && b.ruleId === c.ruleId))
-    if (!fromReevaluation && !awaitingConfirmation) {
+    if (!fromReevaluation && pending.length === 0) {
       closeOpportunity(db, opp.id, 'discarded', { note: q.reason, author }, now)
       return
     }
