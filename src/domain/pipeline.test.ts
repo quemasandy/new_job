@@ -104,7 +104,7 @@ describe('followUpTask', () => {
 
   it('falls back to closing/retrying when exhausted', () => {
     expect(followUpTask(2, now)).toEqual({
-      title: 'Sin respuesta: cerrar o reintentar', kind: 'retry_send', assignee: 'me', dueAt: addDays(now, 7),
+      title: 'Sin respuesta: cerrar o reintentar', kind: 'follow_up', assignee: 'me', dueAt: addDays(now, 7),
     })
   })
 

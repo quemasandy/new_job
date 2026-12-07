@@ -123,7 +123,7 @@ export function followUpTask(
   }
   return {
     title: 'Sin respuesta: cerrar o reintentar',
-    kind: 'retry_send',
+    kind: 'follow_up',
     assignee,
     dueAt: addDays(now, EXHAUSTED_FOLLOW_UP_DAYS),
   }
