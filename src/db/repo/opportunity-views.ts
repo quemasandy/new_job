@@ -70,6 +70,19 @@ export type PipelineCard = {
   stageChangedAt: Date
 }
 
+/** The marks a lead carries on the board card and on its page. */
+export function leadFlags(o: Opportunity, openBlockers: number): PipelineCard['flags'] {
+  return {
+    verified: o.verified,
+    needsValidation: openBlockers > 0,
+    readyToApply: o.status === 'active' && o.qualification?.kind === 'ready' && openBlockers === 0
+      && (o.stage === 'qualified' || o.stage === 'preparing'),
+    readyWithoutAsking: o.readyWithoutAsking,
+    planB: o.planB,
+    fraud: o.fraudFlag,
+  }
+}
+
 function toCard(
   o: Opportunity,
   companyName: string,
@@ -93,15 +106,7 @@ function toCard(
     salaryUsdMonth: o.salaryUsdMonth,
     nextTask: next ? { id: next.id, title: next.title, dueAt: next.dueAt, assignee: next.assignee } : null,
     openBlockers,
-    flags: {
-      verified: o.verified,
-      needsValidation: openBlockers > 0,
-      readyToApply: o.status === 'active' && o.qualification?.kind === 'ready' && openBlockers === 0
-        && (o.stage === 'qualified' || o.stage === 'preparing'),
-      readyWithoutAsking: o.readyWithoutAsking,
-      planB: o.planB,
-      fraud: o.fraudFlag,
-    },
+    flags: leadFlags(o, openBlockers),
     closeReason: o.closeReason,
     closeNote: o.closeNote,
     companyFeedback: o.companyFeedback,

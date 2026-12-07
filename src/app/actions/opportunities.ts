@@ -48,8 +48,10 @@ const idSchema = z.number().int().positive()
 
 export async function resolveBlockerAction(id: number, note: string): Promise<{ ok: true } | ActionError> {
   try {
-    resolveBlocker(getDb(), idSchema.parse(id), z.string().parse(note))
-    refresh()
+    const db = getDb()
+    const blockerId = idSchema.parse(id)
+    const { opportunityId } = resolveBlocker(db, blockerId, z.string().parse(note))
+    refresh(opportunityId)
     return { ok: true }
   } catch (e) {
     return failure(e)

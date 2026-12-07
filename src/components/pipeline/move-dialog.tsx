@@ -11,7 +11,8 @@ import { Dialog } from '../ui/dialog'
 import { Field, Input, Select } from '../ui/field'
 import type { StageDefault } from './types'
 
-export type MoveRequest = { card: PipelineCard; to: Stage }
+export type MoveSubject = Pick<PipelineCard, 'id' | 'title' | 'companyName' | 'stage'>
+export type MoveRequest = { card: MoveSubject; to: Stage }
 
 function MoveForm({
   request, defaults, onDone, onCancel,

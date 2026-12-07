@@ -6,22 +6,12 @@ import Link from 'next/link'
 import { useState, type ReactNode } from 'react'
 import type { PipelineCard } from '@/db/repo/opportunity-views'
 import {
-  ASSIGNEE_LABELS, PRIORITY_LABELS, STAGE_LABELS, STAGES, SUBSTATE_LABELS, type Priority,
+  ASSIGNEE_LABELS, PRIORITY_LABELS, STAGE_LABELS, STAGES, SUBSTATE_LABELS,
 } from '@/domain/pipeline'
 import { formatDue, formatUsdMonth } from '@/lib/format'
-import { Badge, type BadgeTone } from '../ui/badge'
+import { Badge } from '../ui/badge'
+import { FLAGS, PRIORITY_TONE } from './flags'
 import { Button } from '../ui/button'
-
-const PRIORITY_TONE: Record<Priority, BadgeTone> = { exception: 'danger', high: 'warn', medium: 'info', low: 'neutral' }
-
-const FLAGS: { key: keyof PipelineCard['flags']; label: string; tone: BadgeTone }[] = [
-  { key: 'fraud', label: 'Posible fraude', tone: 'danger' },
-  { key: 'verified', label: 'Verificada', tone: 'success' },
-  { key: 'needsValidation', label: 'Por validar', tone: 'warn' },
-  { key: 'readyToApply', label: 'Lista para postular', tone: 'success' },
-  { key: 'readyWithoutAsking', label: 'Lista sin consultar', tone: 'info' },
-  { key: 'planB', label: 'Plan B', tone: 'neutral' },
-]
 
 export type CardActions = {
   onMove: (card: PipelineCard, to: PipelineCard['stage']) => void

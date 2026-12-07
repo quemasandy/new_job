@@ -32,3 +32,13 @@ export function overdueBy(d: Date, now: Date): string {
   const days = differenceInCalendarDays(now, d)
   return days <= 0 ? 'hoy' : days === 1 ? 'hace 1 día' : `hace ${days} días`
 }
+
+/** "7 dic 2026, 14:30" */
+export function formatDateTime(d: Date): string {
+  return format(d, 'd MMM yyyy, HH:mm', { locale: es })
+}
+
+/** Value for <input type="date">. */
+export function toDateInput(d: Date): string {
+  return format(d, 'yyyy-MM-dd')
+}

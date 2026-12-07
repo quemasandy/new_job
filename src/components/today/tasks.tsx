@@ -12,15 +12,15 @@ import { Button } from '../ui/button'
 import { Dialog } from '../ui/dialog'
 import { Field, Input, Select } from '../ui/field'
 import { formatDue, overdueBy, toLocalInput } from '@/lib/format'
-import { TASK_KIND_LABELS } from './labels'
+import { TASK_KIND_LABELS } from '@/domain/labels'
 import { Empty, TodaySection } from './section'
 
-const NEXT_REQUIRED = 'Define la siguiente tarea'
+export const NEXT_REQUIRED = 'Define la siguiente tarea'
 
-function NextTaskDialog({
+export function NextTaskDialog({
   task, open, onClose, onSubmit, pending, error,
 }: {
-  task: TodayTaskItem
+  task: Pick<TodayTaskItem, 'id' | 'title'>
   open: boolean
   onClose: () => void
   onSubmit: (next: TaskDraftInput) => void

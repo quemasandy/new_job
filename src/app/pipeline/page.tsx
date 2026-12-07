@@ -4,13 +4,11 @@ import { getDb } from '@/db/client'
 import { listPipeline } from '@/db/repo/opportunity-views'
 import { getSettings } from '@/db/repo/settings'
 import { listStrategies } from '@/db/repo/strategies'
-import { defaultTaskFor, STAGES } from '@/domain/pipeline'
 import { ArchiveList } from '@/components/pipeline/archive-list'
 import { Board } from '@/components/pipeline/board'
 import { Filters } from '@/components/pipeline/filters'
-import type { StageDefaults } from '@/components/pipeline/types'
-import { toLocalInput } from '@/lib/format'
 import { parsePipelineParams } from '@/lib/pipeline-params'
+import { computeStageDefaults } from '@/lib/stage-defaults'
 
 type SearchParams = Promise<Record<string, string | string[] | undefined>>
 
@@ -24,11 +22,7 @@ async function PipelineData({ searchParams }: { searchParams: SearchParams }) {
   if (filter.archived) return <ArchiveList cards={cards} />
 
   const settings = getSettings(db)
-  const defaults = Object.fromEntries(STAGES.map((stage) => {
-    const draft = defaultTaskFor(stage, now, { cadence: settings.followUpCadence, assignees: settings.stageAssignees })
-    return [stage, draft ? { title: draft.title, kind: draft.kind, assignee: draft.assignee, dueAt: toLocalInput(draft.dueAt) } : null]
-  })) as StageDefaults
-  return <Board cards={cards} defaults={defaults} now={now} />
+  return <Board cards={cards} defaults={computeStageDefaults(settings, now)} now={now} />
 }
 
 async function FilterBar() {

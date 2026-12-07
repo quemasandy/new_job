@@ -182,6 +182,18 @@ export function updateFacts(
   })
 }
 
+export type FactsPreview = { salaryUsdMonth: number | null; ruleResult: RuleResult; qualification: Qualification }
+
+/** What updateFacts would conclude, evaluated on the loaded row in memory: nothing is written. */
+export function previewFacts(db: DB, id: number, facts: OpportunityFacts, now = new Date()): FactsPreview {
+  const opp = loadOpportunity(db, id)
+  const given = FACT_KEYS.filter((k) => facts[k] !== undefined)
+  const patched: Opportunity = { ...opp, ...Object.fromEntries(given.map((k) => [k, facts[k]])) }
+  if (given.some((k) => SALARY_KEYS.includes(k))) patched.salaryUsdMonth = usdMonthOf(getSettings(db), patched)
+  const { result, qualification } = evaluateOpportunity(db, patched, now)
+  return { salaryUsdMonth: patched.salaryUsdMonth, ruleResult: result, qualification }
+}
+
 /** Stores the sub-scores and requalifies (the score itself is computed with the rule points). */
 export function setScores(
   db: DB,

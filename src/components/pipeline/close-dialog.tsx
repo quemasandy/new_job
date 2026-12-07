@@ -8,7 +8,9 @@ import { Button } from '../ui/button'
 import { Dialog } from '../ui/dialog'
 import { Field, Input, Select, Textarea } from '../ui/field'
 
-function CloseForm({ card, onDone, onCancel }: { card: PipelineCard; onDone: () => void; onCancel: () => void }) {
+export type CloseSubject = Pick<PipelineCard, 'id' | 'title' | 'companyName' | 'companyFeedback' | 'ourHypotheses' | 'doNotReapply'>
+
+function CloseForm({ card, onDone, onCancel }: { card: CloseSubject; onDone: () => void; onCancel: () => void }) {
   const [reason, setReason] = useState<CloseReason>('discarded')
   const [note, setNote] = useState('')
   const [feedback, setFeedback] = useState(card.companyFeedback ?? '')
@@ -63,7 +65,7 @@ function CloseForm({ card, onDone, onCancel }: { card: PipelineCard; onDone: () 
   )
 }
 
-export function CloseDialog({ card, onClose }: { card: PipelineCard | null; onClose: () => void }) {
+export function CloseDialog({ card, onClose }: { card: CloseSubject | null; onClose: () => void }) {
   return (
     <Dialog open={card !== null} onClose={onClose} title="Cerrar oportunidad">
       {card ? <CloseForm key={card.id} card={card} onDone={onClose} onCancel={onClose} /> : null}
