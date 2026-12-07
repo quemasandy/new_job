@@ -85,7 +85,7 @@ describe('STRATEGY_TEMPLATES', () => {
       expect(t.goal.roles.length).toBeGreaterThan(0)
       expect(t.weights).toEqual(DEFAULT_WEIGHTS)
       expect(t.threshold).toBe(DEFAULT_THRESHOLD)
-      expect(t.autonomy.autoPrepare).toBe(false)
+      expect(t.autonomy).toEqual({ autoPrepare: true, maxPerRun: 5 })
       expect(t.companySuggestions).toBe('suggest')
     }
   })

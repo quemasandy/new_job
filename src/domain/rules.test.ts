@@ -188,7 +188,12 @@ describe('evaluateRules with "Búsqueda general"', () => {
       const r = evaluateRules(facts, RULES)
       expect(r.outcome).toBe('needs_validation')
       expect(r.blockers).toEqual([
-        { ruleId: 'general-remote-country', kind: 'missing_data', description: 'Falta dato: Remoto desde tu país' },
+        {
+          ruleId: 'general-remote-country',
+          kind: 'missing_data',
+          description: 'Falta dato: Remoto desde tu país',
+          field: 'remote_from_country',
+        },
       ])
       expect(r.fired).toEqual([])
     }
@@ -294,7 +299,12 @@ describe('evaluateRules with "Búsqueda general"', () => {
     expect(r.readyWithoutAsking).toBe(false)
     // one blocker per field even though two rules need the salary
     expect(r.blockers).toEqual([
-      { ruleId: 'general-salary-floor', kind: 'missing_data', description: 'Falta dato: Salario USD/mes' },
+      {
+        ruleId: 'general-salary-floor',
+        kind: 'missing_data',
+        description: 'Falta dato: Salario USD/mes',
+        field: 'salary_usd_month',
+      },
     ])
   })
 
@@ -327,7 +337,7 @@ describe('evaluateRules with "Búsqueda general"', () => {
     const empty = evaluateRules(withFacts({ contract_modes: [] }), RULES)
     expect(empty.outcome).toBe('needs_validation')
     expect(empty.blockers).toEqual([
-      { ruleId: 'general-contract-modes', kind: 'missing_data', description: 'Falta dato: Modalidades' },
+      { ruleId: 'general-contract-modes', kind: 'missing_data', description: 'Falta dato: Modalidades', field: 'contract_modes' },
     ])
   })
 
@@ -340,13 +350,24 @@ describe('evaluateRules with "Búsqueda general"', () => {
       'Falta dato: Modalidades',
       'Falta dato: Salario USD/mes',
     ])
+    expect(r.blockers.map((b) => b.field)).toEqual([
+      'days_since_posted',
+      'remote_from_country',
+      'contract_modes',
+      'salary_usd_month',
+    ])
   })
 
   it('drops the missing-data blocker of an approved rule', () => {
     const facts = without('salary_usd_month')
     const one = evaluateRules(facts, RULES, ['general-salary-floor'])
     expect(one.blockers).toEqual([
-      { ruleId: 'general-salary-target', kind: 'missing_data', description: 'Falta dato: Salario USD/mes' },
+      {
+        ruleId: 'general-salary-target',
+        kind: 'missing_data',
+        description: 'Falta dato: Salario USD/mes',
+        field: 'salary_usd_month',
+      },
     ])
     const both = evaluateRules(facts, RULES, ['general-salary-floor', 'general-salary-target'])
     expect(both.outcome).toBe('ok')
@@ -392,7 +413,7 @@ describe('evaluateRules mechanics', () => {
     )
     expect(evaluateRules({ remote_from_country: 'yes' }, [rule])).toMatchObject({ outcome: 'ok', blockers: [] })
     expect(evaluateRules({ remote_from_country: 'no' }, [rule]).blockers).toEqual([
-      { ruleId: 'custom', kind: 'missing_data', description: 'Falta dato: Salario USD/mes' },
+      { ruleId: 'custom', kind: 'missing_data', description: 'Falta dato: Salario USD/mes', field: 'salary_usd_month' },
     ])
   })
 

@@ -107,7 +107,13 @@ export const FIELD_DEFAULT_ON_MISSING: Record<RuleField, OnMissing> = {
 
 export type LeadFacts = Partial<Record<RuleField, number | string | string[] | boolean | null>>
 
-export type RuleBlocker = { ruleId: string; kind: 'missing_data' | 'validation' | 'approval'; description: string }
+export type RuleBlocker = {
+  ruleId: string
+  kind: 'missing_data' | 'validation' | 'approval'
+  description: string
+  /** The missing field; set on every `missing_data` blocker. */
+  field?: RuleField
+}
 
 export type RuleResult = {
   outcome: 'discard' | 'needs_validation' | 'ok'
@@ -268,7 +274,12 @@ export function evaluateRules(facts: LeadFacts, rules: Rule[], approvedRuleIds: 
         for (const field of missing) {
           if (blockedFields.has(field)) continue
           blockedFields.add(field)
-          blockers.push({ ruleId: rule.id, kind: 'missing_data', description: `Falta dato: ${FIELD_LABELS[field]}` })
+          blockers.push({
+            ruleId: rule.id,
+            kind: 'missing_data',
+            description: `Falta dato: ${FIELD_LABELS[field]}`,
+            field,
+          })
         }
       }
       continue
