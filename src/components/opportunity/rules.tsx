@@ -1,5 +1,5 @@
 import type { OpportunityDetail } from '@/db/repo/opportunity-views'
-import { EFFECT_LABELS, FIELD_LABELS, describeRule, type RuleField } from '@/domain/rules'
+import { FIELD_LABELS, describeRule, type RuleField } from '@/domain/rules'
 import { Empty, Section } from './section'
 
 const THRESHOLD = 'threshold'
@@ -28,10 +28,7 @@ export function RulesSection({ detail }: { detail: OpportunityDetail }) {
           {detail.firedRules.length > 0 ? (
             <ul className="flex flex-col gap-1">
               {detail.firedRules.map((f) => (
-                <li key={f.ruleId} className="flex flex-wrap items-baseline gap-x-2">
-                  <span className="font-medium">{f.label}</span>
-                  <span className="text-ink-soft">{EFFECT_LABELS[f.effect]}</span>
-                </li>
+                <li key={f.ruleId} className="font-medium">{f.label}</li>
               ))}
             </ul>
           ) : null}

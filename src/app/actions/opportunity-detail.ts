@@ -8,6 +8,7 @@ import { previewFacts, setScores, setSubstate, updateFacts, type FactsPreview } 
 import { SUBSTATES } from '@/domain/pipeline'
 import { CRITERION_LABELS, SCORE_CRITERIA, type SubScores } from '@/domain/qualification'
 import type { Qualification } from '@/domain/qualification'
+import { factsToFormValues } from '@/lib/facts-form'
 import { factsSchema, type FactsFormValues } from './facts-schema'
 import { failure, type ActionError } from './local-date'
 import { refreshLead } from './refresh'
@@ -17,12 +18,13 @@ const idSchema = z.number().int().positive()
 export async function updateFactsAction(
   id: number,
   facts: FactsFormValues,
-): Promise<{ ok: true; qualification: Qualification } | ActionError> {
+): Promise<{ ok: true; qualification: Qualification; values: FactsFormValues } | ActionError> {
   try {
     const parsed = idSchema.parse(id)
-    const { qualification } = updateFacts(getDb(), parsed, factsSchema.parse(facts))
+    const { opportunity, qualification } = updateFacts(getDb(), parsed, factsSchema.parse(facts))
     refreshLead(parsed)
-    return { ok: true, qualification }
+    // The stored row, not what was sent: the rules may have changed the priority.
+    return { ok: true, qualification, values: factsToFormValues(opportunity) }
   } catch (e) {
     return failure(e)
   }

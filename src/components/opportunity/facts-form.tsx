@@ -8,36 +8,15 @@ import type { Opportunity } from '@/db/schema'
 import { SALARY_PERIOD_LABELS, SALARY_TYPE_LABELS } from '@/domain/labels'
 import { KIND_LABELS, OPPORTUNITY_KINDS, PRIORITIES, PRIORITY_LABELS } from '@/domain/pipeline'
 import type { Qualification } from '@/domain/qualification'
-import { EFFECT_LABELS, VALUE_LABELS } from '@/domain/rules'
-import { formatUsdMonth, toDateInput } from '@/lib/format'
+import { ruleOutcomeMode } from '@/domain/rule-scope'
+import { VALUE_LABELS } from '@/domain/rules'
+import { factsToFormValues } from '@/lib/facts-form'
+import { formatUsdMonth } from '@/lib/format'
 import { Button } from '../ui/button'
 import { Field, Input, Select, Textarea } from '../ui/field'
 import { Section, FormError } from './section'
 
 const CONTRACT_MODE_LABELS = VALUE_LABELS.contract_modes ?? {}
-
-function initialValues(o: Opportunity): FactsFormValues {
-  return {
-    postedAt: o.postedAt ? toDateInput(o.postedAt) : '',
-    verified: o.verified,
-    verifiedUrl: o.verifiedUrl ?? '',
-    remoteFromCountry: o.remoteFromCountry ?? '',
-    remoteNote: o.remoteNote ?? '',
-    contractModes: o.contractModes ?? [],
-    salaryMin: o.salaryMin?.toString() ?? '',
-    salaryMax: o.salaryMax?.toString() ?? '',
-    salaryCurrency: o.salaryCurrency ?? '',
-    salaryPeriod: o.salaryPeriod ?? '',
-    salaryType: o.salaryType ?? '',
-    seniority: o.seniority ?? '',
-    roleType: o.roleType ?? '',
-    requiredSkills: (o.requiredSkills ?? []).join(', '),
-    kind: o.kind,
-    description: o.description ?? '',
-    priority: o.priority,
-    fraudFlag: o.fraudFlag,
-  }
-}
 
 export function outcomeText(q: Qualification): string {
   if (q.kind === 'ready') return 'Cumple las reglas'
@@ -54,7 +33,18 @@ function salaryLine(values: FactsFormValues, usd: number | null): string {
   return 'Sin salario calculado'
 }
 
-function Preview({ values, preview, stale }: { values: FactsFormValues; preview: FactsPreview; stale: boolean }) {
+/** What saving would do to the lead, by its stage (see ruleOutcomeMode). */
+function consequence(o: Opportunity, q: Qualification): string | null {
+  if (o.status !== 'active') return null
+  const mode = ruleOutcomeMode(o.stage)
+  if (mode === 'record') return 'Ya postulaste: las reglas se muestran como referencia y no cambian la oportunidad'
+  if (q.kind !== 'discard') return null
+  return mode === 'full'
+    ? `Al guardar se cerrará como Descartada: ${q.reason}`
+    : 'Al guardar quedará un bloqueo para que confirmes el descarte'
+}
+
+function Preview({ values, preview, stale, note }: { values: FactsFormValues; preview: FactsPreview; stale: boolean; note: string | null }) {
   const { ruleResult: r, qualification: q } = preview
   const tone = q.kind === 'ready' ? 'text-ok' : q.kind === 'discard' ? 'text-danger' : 'text-warn'
   return (
@@ -62,6 +52,7 @@ function Preview({ values, preview, stale }: { values: FactsFormValues; preview:
       <p className="text-[13px] font-medium text-ink-soft">Vista previa en vivo</p>
       <p className="mt-1 font-medium">{salaryLine(values, preview.salaryUsdMonth)}</p>
       <p className={`font-semibold ${tone}`} aria-live="polite">{outcomeText(q)}</p>
+      {note ? <p className="mt-1 text-ink-soft">{note}</p> : null}
       {r.blockers.length > 0 ? (
         <ul className="mt-2 list-disc pl-5 text-warn">
           {r.blockers.map((b) => <li key={`${b.ruleId}-${b.description}`}>{b.description}</li>)}
@@ -74,7 +65,7 @@ function Preview({ values, preview, stale }: { values: FactsFormValues; preview:
       ) : null}
       {r.fired.length > 0 ? (
         <ul className="mt-2 flex flex-col gap-0.5 text-ink-soft">
-          {r.fired.map((f) => <li key={f.ruleId}>{f.label} · {EFFECT_LABELS[f.effect]}</li>)}
+          {r.fired.map((f) => <li key={f.ruleId}>{f.label}</li>)}
         </ul>
       ) : null}
     </aside>
@@ -89,27 +80,36 @@ export function FactsForm({
   currencies: string[]
   initialPreview: FactsPreview
 }) {
-  const [values, setValues] = useState(() => initialValues(opportunity))
+  const [values, setValues] = useState(() => factsToFormValues(opportunity))
+  const [dirty, setDirty] = useState(false)
   const [preview, setPreview] = useState(initialPreview)
   const [stale, setStale] = useState(false)
   const [error, setError] = useState<string | null>(null)
   const [saved, setSaved] = useState<Qualification | null>(null)
   const [pending, start] = useTransition()
-  const first = useRef(true)
   const request = useRef(0)
   const id = opportunity.id
 
   function set<K extends keyof FactsFormValues>(key: K, value: FactsFormValues[K]) {
     setValues((v) => ({ ...v, [key]: value }))
+    setDirty(true)
+    setStale(true)
     setSaved(null)
   }
 
-  useEffect(() => {
-    if (first.current) {
-      first.current = false
-      return
+  // Follow the server (a blocker resolved, scores saved, priority lowered by a rule…) unless the user is mid-edit.
+  const [seen, setSeen] = useState({ opportunity, initialPreview })
+  if (seen.opportunity !== opportunity || seen.initialPreview !== initialPreview) {
+    setSeen({ opportunity, initialPreview })
+    if (!dirty) {
+      setValues(factsToFormValues(opportunity))
+      setPreview(initialPreview)
+      setStale(false)
     }
-    setStale(true)
+  }
+
+  useEffect(() => {
+    if (!dirty) return
     const mine = ++request.current
     const timer = setTimeout(async () => {
       const r = await previewRulesAction(id, values)
@@ -121,14 +121,19 @@ export function FactsForm({
       } else setError(r.error)
     }, 400)
     return () => clearTimeout(timer)
-  }, [id, values])
+  }, [id, values, dirty])
 
   function submit(e: React.FormEvent) {
     e.preventDefault()
     setError(null)
+    request.current++
     start(async () => {
       const r = await updateFactsAction(id, values)
-      if (r.ok) setSaved(r.qualification)
+      if (r.ok) {
+        setSaved(r.qualification)
+        setValues(r.values)
+        setDirty(false)
+      }
       else setError(r.error)
     })
   }
@@ -247,7 +252,7 @@ export function FactsForm({
           </Field>
         </div>
 
-        <Preview values={values} preview={preview} stale={stale} />
+        <Preview values={values} preview={preview} stale={stale} note={consequence(opportunity, preview.qualification)} />
 
         <FormError error={error} />
         {saved ? <p role="status" className="text-sm font-medium text-ok">Datos guardados. Resultado: {outcomeText(saved)}</p> : null}
