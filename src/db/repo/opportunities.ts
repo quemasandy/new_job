@@ -266,8 +266,9 @@ export type RequalifyOptions = AuthorOpts & { fromReevaluation?: boolean }
 /**
  * Evaluates the strategy rules and score, stores the result and applies it: blockers synced,
  * Descubierta → Calificada when ready, "Resolver bloqueos" kept in step, and a discard either
- * closes the lead or — on re-evaluation, or while that discard awaits confirmation — becomes an
- * approval blocker. Shared by updateFacts, setScores, reevaluateStrategy and resolveBlocker.
+ * closes the lead or — on re-evaluation, or while any of its culprits awaits confirmation —
+ * becomes one approval blocker per culprit. Shared by updateFacts, setScores, reevaluateStrategy
+ * and resolveBlocker.
  */
 export function requalify(db: DB, id: number, opts: RequalifyOptions = {}, now = new Date()): Qualification {
   return runRequalify(db, id, opts, now).qualification
@@ -305,10 +306,8 @@ function runRequalify(
       ? computeScore(opp.subScores, strategy?.weights ?? DEFAULT_WEIGHTS, result.points)
       : null
     const scoreForQualify = opp.approvedRuleIds.includes(THRESHOLD) ? null : score
-    const qualification: Qualification = {
-      ...qualify(result, scoreForQualify, strategy?.threshold ?? DEFAULT_THRESHOLD),
-      score,
-    }
+    const threshold = strategy?.threshold ?? DEFAULT_THRESHOLD
+    const qualification: Qualification = { ...qualify(result, scoreForQualify, threshold), score }
     const changed = qualificationKey(opp.qualification) !== qualificationKey(qualification)
     // Lowered when the low-priority rule starts firing; a priority the user raised later is kept.
     const lowerPriority = result.lowPriority && !opp.ruleResult?.lowPriority
@@ -329,7 +328,10 @@ function runRequalify(
     }
 
     if (opp.status === 'active') {
-      applyQualification(db, opp, result, qualification, { author, fromReevaluation: opts.fromReevaluation ?? false }, now)
+      const culprits = qualification.kind === 'discard' ? confirmBlockers(result, scoreForQualify, threshold) : []
+      applyQualification(db, opp, result, qualification, culprits, {
+        author, fromReevaluation: opts.fromReevaluation ?? false,
+      }, now)
     }
     return { qualification, changed }
   })
@@ -343,12 +345,19 @@ const NEXT_STEPS: Record<DesiredBlocker['kind'], string> = {
   approval: 'Aprueba o descarta',
 }
 
-/** The "would discard — confirm" blocker for the first discarding rule, or for the score threshold. */
-function confirmBlocker(result: RuleResult, reason: string): DesiredBlocker {
-  const culprit = result.fired.find((f) => f.effect === 'discard')
-  return culprit
-    ? { kind: 'approval', ruleId: culprit.ruleId, description: `La regla «${culprit.label}» la descartaría — confirma` }
-    : { kind: 'approval', ruleId: THRESHOLD, description: `El puntaje la descartaría (${reason}) — confirma` }
+/**
+ * One "would discard — confirm" blocker per culprit: every fired discard rule, plus the threshold
+ * whenever the (unapproved) score is below it — even alongside discarding rules, so confirming
+ * those rules can't let the score close the lead unasked.
+ */
+function confirmBlockers(result: RuleResult, score: number | null, threshold: number): DesiredBlocker[] {
+  const rules: DesiredBlocker[] = result.fired.filter((f) => f.effect === 'discard').map((f) => ({
+    kind: 'approval', ruleId: f.ruleId, description: `La regla «${f.label}» la descartaría — confirma`,
+  }))
+  if (score === null || score >= threshold) return rules
+  // Same reason text as qualify() gives a score-based discard.
+  const reason = `Puntaje ${score} < umbral ${threshold}`
+  return [...rules, { kind: 'approval', ruleId: THRESHOLD, description: `El puntaje la descartaría (${reason}) — confirma` }]
 }
 
 /** Resolves open rule blockers that no longer apply and opens the missing ones; manual ones are untouched. */
@@ -382,19 +391,21 @@ function applyQualification(
   opp: Opportunity,
   result: RuleResult,
   q: Qualification,
+  culprits: DesiredBlocker[],
   { author, fromReevaluation }: { author: ActivityAuthor; fromReevaluation: boolean },
   now: Date,
 ): void {
   let desired: DesiredBlocker[] = result.blockers
   if (q.kind === 'discard') {
-    const confirm = confirmBlocker(result, q.reason)
-    const awaitingConfirmation = openBlockersOf(db, opp.id)
-      .some((b) => b.kind === 'approval' && b.ruleId === confirm.ruleId)
+    // A discard already awaiting the user's confirmation (for any current culprit) is never applied silently.
+    const open = openBlockersOf(db, opp.id)
+    const awaitingConfirmation = culprits
+      .some((c) => open.some((b) => b.kind === 'approval' && b.ruleId === c.ruleId))
     if (!fromReevaluation && !awaitingConfirmation) {
       closeOpportunity(db, opp.id, 'discarded', { note: q.reason, author }, now)
       return
     }
-    desired = [...result.blockers, confirm]
+    desired = [...result.blockers, ...culprits]
   }
   syncRuleBlockers(db, opp.id, desired, now)
 
@@ -565,22 +576,30 @@ export function closeOpportunity(
   })
 }
 
-/** Rule ids (or the threshold) that discarded the lead, read from its stored evaluation. */
-function discardCulprits(opp: Opportunity): string[] {
+/**
+ * What would discard the lead again, from its stored evaluation: the fired discard rules, plus the
+ * threshold when it was the discard reason or the stored score is below the strategy's threshold.
+ */
+function discardCulprits(db: DB, opp: Opportunity): string[] {
   const rules = (opp.ruleResult?.fired ?? []).filter((f) => f.effect === 'discard').map((f) => f.ruleId)
-  const byThreshold = opp.qualification?.kind === 'discard' && opp.ruleResult?.outcome !== 'discard'
+  const strategy = opp.strategyId !== null
+    ? db.select({ threshold: strategies.threshold }).from(strategies).where(eq(strategies.id, opp.strategyId)).get()
+    : undefined
+  const threshold = strategy?.threshold ?? DEFAULT_THRESHOLD
+  const byThreshold = (opp.qualification?.kind === 'discard' && opp.ruleResult?.outcome !== 'discard')
+    || (opp.score !== null && opp.score < threshold)
   return byThreshold ? [...rules, THRESHOLD] : rules
 }
 
 /**
- * Reopens a closed lead in its stage with the stage default task. Reactivating a lead discarded by
- * rules or by the threshold overrides them: they are approved for this lead.
+ * Reopens a closed lead in its stage with the stage default task. Reactivating a discarded lead
+ * overrides what discarded it (rules and/or threshold): they are approved for this lead.
  */
 export function reactivateOpportunity(db: DB, id: number, opts: AuthorOpts = {}, now = new Date()): Opportunity {
   return atomically(db, () => {
     const opp = loadOpportunity(db, id)
     if (opp.status !== 'closed') throw new Error('Solo se puede reactivar una oportunidad cerrada')
-    const overridden = opp.closeReason === 'discarded' ? discardCulprits(opp) : []
+    const overridden = opp.closeReason === 'discarded' ? discardCulprits(db, opp) : []
     const reactivated = db.update(opportunities).set({
       status: 'active',
       closeReason: null,

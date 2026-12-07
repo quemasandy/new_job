@@ -3,6 +3,7 @@ import { and, asc, eq, isNull } from 'drizzle-orm'
 import { describe, expect, it } from 'vitest'
 import { SCORE_CRITERIA, type SubScores } from '../../domain/qualification'
 import type { DB } from '../client'
+import type { Blocker } from '../schema'
 import { activities, blockers, contacts, opportunities, opportunityContacts, tasks } from '../schema'
 import { createTestDb } from '../testing'
 import { findOrCreateCompany, listCompanies, setCompanyList } from './companies'
@@ -67,6 +68,19 @@ const activitiesOf = (db: DB, id: number, type?: string) =>
 const addOtherTask = (db: DB, opportunityId: number, dueAt = NOW, title = 'Llamar a Ana') =>
   db.insert(tasks).values({ opportunityId, title, kind: 'other', assignee: 'agent', dueAt }).returning().get()
 const firstRuleId = (db: DB, strategyId: number) => getStrategy(db, strategyId)!.rules[0].id
+const discardRule = (field: 'salary_usd_month' | 'seniority', operator: 'lt' | 'eq', value: number | string) => ({
+  conditions: [{ field, operator, value }], effect: 'discard' as const, enabled: true, onMissing: 'skip' as const,
+})
+/** What Task 10's resolveBlocker does with a confirm blocker: approve its rule ("keep it") and requalify. */
+function keepDespite(db: DB, blocker: Blocker, now: Date) {
+  const opp = get(db, blocker.opportunityId)
+  db.update(opportunities).set({ approvedRuleIds: [...opp.approvedRuleIds, blocker.ruleId!] })
+    .where(eq(opportunities.id, opp.id)).run()
+  db.update(blockers).set({ resolvedAt: now, resolutionNote: 'Mantener' }).where(eq(blockers.id, blocker.id)).run()
+  return requalify(db, opp.id, {}, now)
+}
+const confirmRuleIds = (db: DB, id: number) =>
+  openBlockers(db, id).filter((b) => b.kind === 'approval').map((b) => b.ruleId).sort()
 
 describe('createOpportunity', () => {
   it('reports a duplicate URL despite www., utm params, http and a trailing slash, writing nothing', () => {
@@ -351,6 +365,65 @@ describe('reevaluateStrategy', () => {
     })])
   })
 
+  it('two discarding rules get one confirm blocker each; keeping it for one leaves the other pending', () => {
+    const { db, general } = setup()
+    const opp = create(db)
+    updateFacts(db, opp.id, { ...goodFacts(), seniority: 'Junior' }, {}, NOW)
+    const a = addRule(db, general.id, discardRule('salary_usd_month', 'lt', 5000))
+    const b = addRule(db, general.id, discardRule('seniority', 'eq', 'Junior'))
+    expect(reevaluateStrategy(db, general.id, {}, NOW)).toEqual({ changed: 1, wouldDiscard: 1 })
+    expect(confirmRuleIds(db, opp.id)).toEqual([a.id, b.id].sort())
+    expect(openBlockers(db, opp.id).find((x) => x.ruleId === b.id)!.description)
+      .toBe('La regla «Si Seniority = Junior → Descartar» la descartaría — confirma')
+
+    const pendingB = openBlockers(db, opp.id).find((x) => x.ruleId === b.id)!
+    expect(keepDespite(db, openBlockers(db, opp.id).find((x) => x.ruleId === a.id)!, LATER).kind).toBe('discard')
+    expect(get(db, opp.id)).toMatchObject({ status: 'active', stage: 'qualified' })
+    expect(openBlockers(db, opp.id).map((x) => x.id)).toEqual([pendingB.id])
+
+    expect(keepDespite(db, pendingB, LATER).kind).toBe('ready')
+    expect(get(db, opp.id).status).toBe('active')
+    expect(openBlockers(db, opp.id)).toEqual([])
+    expect(openTitles(db, opp.id)).toEqual(['Preparar candidatura'])
+  })
+
+  it('a fact update that adds a second culprit to a pending confirmation keeps the lead and adds its blocker', () => {
+    const { db, general } = setup()
+    const opp = create(db)
+    updateFacts(db, opp.id, goodFacts(), {}, NOW)
+    const a = addRule(db, general.id, discardRule('salary_usd_month', 'lt', 5000))
+    const b = addRule(db, general.id, discardRule('seniority', 'eq', 'Junior'))
+    reevaluateStrategy(db, general.id, {}, NOW)
+    expect(confirmRuleIds(db, opp.id)).toEqual([a.id])
+
+    const { opportunity } = updateFacts(db, opp.id, { seniority: 'Junior' }, {}, LATER)
+    expect(opportunity.status).toBe('active')
+    expect(confirmRuleIds(db, opp.id)).toEqual([a.id, b.id].sort())
+
+    updateFacts(db, opp.id, { seniority: 'Senior' }, {}, LATER)
+    expect(confirmRuleIds(db, opp.id)).toEqual([a.id])
+    expect(db.select().from(blockers).where(eq(blockers.ruleId, b.id)).get())
+      .toMatchObject({ resolvedAt: LATER, resolutionNote: 'Ya no aplica' })
+  })
+
+  it('a score below the threshold alongside a discarding rule is a culprit too', () => {
+    const { db, general } = setup()
+    updateStrategy(db, general.id, { threshold: 40 })
+    const opp = create(db)
+    updateFacts(db, opp.id, goodFacts(), {}, NOW)
+    setScores(db, opp.id, subs(50), {}, NOW)
+    const a = addRule(db, general.id, discardRule('salary_usd_month', 'lt', 5000))
+    updateStrategy(db, general.id, { threshold: 70 })
+    reevaluateStrategy(db, general.id, {}, NOW)
+    expect(confirmRuleIds(db, opp.id)).toEqual([a.id, 'threshold'].sort())
+    expect(openBlockers(db, opp.id).find((x) => x.ruleId === 'threshold')!.description)
+      .toBe('El puntaje la descartaría (Puntaje 50 < umbral 70) — confirma')
+
+    keepDespite(db, openBlockers(db, opp.id).find((x) => x.ruleId === a.id)!, LATER)
+    expect(get(db, opp.id).status).toBe('active')
+    expect(confirmRuleIds(db, opp.id)).toEqual(['threshold'])
+  })
+
   it('re-evaluating unchanged leads logs no new qualification activity', () => {
     const { db, general } = setup()
     const a = create(db, { title: 'A' })
@@ -496,6 +569,20 @@ describe('closeOpportunity and reactivateOpportunity', () => {
     const { opportunity, qualification } = updateFacts(db, opp.id, { remoteNote: 'LatAm' }, {}, LATER)
     expect(qualification.kind).toBe('ready')
     expect(opportunity).toMatchObject({ status: 'active', stage: 'qualified' })
+  })
+
+  it('reactivating a rule-discarded lead whose score is also below the threshold approves both', () => {
+    const { db, general } = setup()
+    const opp = create(db)
+    setScores(db, opp.id, subs(50), {}, NOW)
+    updateFacts(db, opp.id, { ...goodFacts(), postedAt: subDays(NOW, 30) }, {}, NOW)
+    expect(get(db, opp.id)).toMatchObject({
+      status: 'closed', closeReason: 'discarded', closeNote: 'Si Días desde publicación > 21 → Descartar', score: 50,
+    })
+    expect(reactivateOpportunity(db, opp.id, {}, NOW).approvedRuleIds).toEqual([firstRuleId(db, general.id), 'threshold'])
+    const { opportunity, qualification } = updateFacts(db, opp.id, { remoteNote: 'LatAm' }, {}, LATER)
+    expect(opportunity.status).toBe('active')
+    expect(qualification).toEqual({ kind: 'ready', score: 50, readyWithoutAsking: false })
   })
 
   it('reactivating a lead discarded by the threshold approves "threshold"', () => {
