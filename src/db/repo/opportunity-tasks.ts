@@ -38,7 +38,8 @@ export function stageTask(settings: Settings, stage: Stage, now: Date): TaskDraf
   return defaultTaskFor(stage, now, { cadence: settings.followUpCadence, assignees: settings.stageAssignees })
 }
 
-export function insertTask(db: DB, opportunityId: number, draft: TaskDraft, now: Date): Task {
+/** Inserts an open task; a null opportunityId makes a task not tied to any lead. */
+export function insertTask(db: DB, opportunityId: number | null, draft: TaskDraft, now: Date): Task {
   const { title, kind, assignee, dueAt } = draft
   return db.insert(tasks)
     .values({ opportunityId, title, kind, assignee, dueAt, createdAt: now, updatedAt: now }).returning().get()

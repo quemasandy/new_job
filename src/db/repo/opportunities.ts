@@ -12,8 +12,9 @@ import {
 import { evaluateRules, type LeadFacts, type RuleBlocker, type RuleResult } from '../../domain/rules'
 import { normalizeUrl } from '../../domain/url'
 import type { DB } from '../client'
-import { activities, blockers, companies, opportunities, strategies } from '../schema'
-import type { Activity, Blocker, Company, CompanyList, NewOpportunity, Opportunity } from '../schema'
+import { blockers, companies, opportunities, strategies } from '../schema'
+import type { Blocker, Company, CompanyList, NewOpportunity, Opportunity } from '../schema'
+import { leadRefs, logActivity, type ActivityAuthor, type AuthorOpts } from './activities'
 import { findOrCreateCompany } from './companies'
 import {
   atomically, completeResolveTasks, insertTask, loadOpportunity, openBlockersOf, openTasksOf, setTaskStatus,
@@ -25,39 +26,14 @@ import { getStrategy } from './strategies'
 
 export { ensureStageTask, hasOpenTask, syncBlockerTasks } from './opportunity-tasks'
 export { getOpportunityDetail, listPipeline } from './opportunity-views'
+export type { ActivityAuthor } from './activities'
 export type { OpportunityDetail, PipelineCard, PipelineFilter } from './opportunity-views'
-
-export type ActivityAuthor = Activity['author']
-type AuthorOpts = { author?: ActivityAuthor }
 
 /** Pseudo rule id of the strategy's score threshold (approvable like a rule). */
 const THRESHOLD = 'threshold'
 
 function substatesOf(stage: Stage): readonly Substate[] {
   return stage in SUBSTATES ? SUBSTATES[stage as keyof typeof SUBSTATES] : []
-}
-
-type LogEntry = {
-  type: string
-  author: ActivityAuthor
-  summary: string
-  evidence?: string | null
-  data?: Record<string, unknown>
-}
-
-function log(db: DB, opp: Pick<Opportunity, 'id' | 'companyId'>, entry: LogEntry, now: Date): void {
-  db.insert(activities).values({
-    opportunityId: opp.id,
-    companyId: opp.companyId,
-    type: entry.type,
-    author: entry.author,
-    at: now,
-    summary: entry.summary,
-    evidence: entry.evidence ?? null,
-    data: entry.data ?? {},
-    createdAt: now,
-    updatedAt: now,
-  }).run()
 }
 
 // ---------------------------------------------------------------- creation
@@ -128,7 +104,8 @@ export function createOpportunity(
       createdAt: now,
       updatedAt: now,
     }).returning().get()
-    log(db, opportunity, {
+    logActivity(db, {
+      ...leadRefs(opportunity),
       type: 'stage_change',
       author: opts.author ?? 'me',
       summary: `Creada en ${STAGE_LABELS[stage]}`,
@@ -229,7 +206,8 @@ export function updateFacts(
         : null
     }
     db.update(opportunities).set(set).where(eq(opportunities.id, id)).run()
-    log(db, opp, {
+    logActivity(db, {
+      ...leadRefs(opp),
       type: 'facts_updated',
       author,
       summary: changed.length > 0
@@ -255,7 +233,9 @@ export function setScores(
   return atomically(db, () => {
     const opp = loadOpportunity(db, id)
     db.update(opportunities).set({ subScores, updatedAt: now }).where(eq(opportunities.id, id)).run()
-    log(db, opp, { type: 'scores_updated', author, summary: 'Subpuntajes actualizados', data: { subScores } }, now)
+    logActivity(db, {
+      ...leadRefs(opp), type: 'scores_updated', author, summary: 'Subpuntajes actualizados', data: { subScores },
+    }, now)
     const { qualification } = runRequalify(db, id, { author }, now)
     return { opportunity: loadOpportunity(db, id), qualification }
   })
@@ -322,7 +302,8 @@ function runRequalify(
       updatedAt: now,
     }).where(eq(opportunities.id, id)).run()
     if (changed) {
-      log(db, opp, {
+      logActivity(db, {
+        ...leadRefs(opp),
         type: 'qualification', author, summary: qualificationSummary(qualification), data: { ...qualification },
       }, now)
     }
@@ -444,15 +425,12 @@ export function reevaluateStrategy(
 
     const name = db.select({ name: strategies.name }).from(strategies)
       .where(eq(strategies.id, strategyId)).get()?.name ?? String(strategyId)
-    db.insert(activities).values({
+    logActivity(db, {
       type: 'strategy_reevaluated',
       author,
-      at: now,
       summary: `Estrategia «${name}» reevaluada: ${ids.length} oportunidades, ${changed} con cambios, ${wouldDiscard} por confirmar descarte`,
       data: { strategyId, evaluated: ids.length, changed, wouldDiscard },
-      createdAt: now,
-      updatedAt: now,
-    }).run()
+    }, now)
     return { changed, wouldDiscard }
   })
 }
@@ -495,7 +473,8 @@ export function moveStage(
       updatedAt: now,
       ...(hired ? { status: 'won' as const, closedAt: now } : {}),
     }).where(eq(opportunities.id, id)).returning().get()
-    log(db, opp, {
+    logActivity(db, {
+      ...leadRefs(opp),
       type: 'stage_change',
       author: opts.author ?? 'me',
       summary: `Movida de ${STAGE_LABELS[opp.stage]} a ${STAGE_LABELS[to]}`,
@@ -525,7 +504,8 @@ export function setSubstate(
     }
     const updated = db.update(opportunities).set({ substate, updatedAt: now })
       .where(eq(opportunities.id, id)).returning().get()
-    log(db, opp, {
+    logActivity(db, {
+      ...leadRefs(opp),
       type: 'substate_change',
       author: opts.author ?? 'me',
       summary: `Subestado: ${SUBSTATE_LABELS[substate]}`,
@@ -567,7 +547,8 @@ export function closeOpportunity(
       updatedAt: now,
     }).where(eq(opportunities.id, id)).returning().get()
     setTaskStatus(db, openTasksOf(db, id).map((t) => t.id), 'cancelled', now)
-    log(db, opp, {
+    logActivity(db, {
+      ...leadRefs(opp),
       type: 'closed',
       author: opts.author ?? 'me',
       summary: `Cerrada: ${CLOSE_REASON_LABELS[reason]}${opts.note ? ` — ${opts.note}` : ''}`,
@@ -614,7 +595,8 @@ export function reactivateOpportunity(db: DB, id: number, opts: AuthorOpts = {},
     const draft = stageTask(getSettings(db), opp.stage, now)
     if (draft) insertTask(db, id, draft, now)
     syncBlockerTasks(db, id, now) // blockers left open when it was closed get their task back
-    log(db, opp, {
+    logActivity(db, {
+      ...leadRefs(opp),
       type: 'reactivated',
       author: opts.author ?? 'me',
       summary: `Reactivada en ${STAGE_LABELS[opp.stage]}`,

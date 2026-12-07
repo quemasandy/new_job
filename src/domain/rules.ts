@@ -153,6 +153,11 @@ function describeEffect(rule: Pick<Rule, 'effect' | 'points'>): string {
   return `${EFFECT_LABELS.points} (${n < 0 ? '−' : '+'}${Math.abs(n)})`
 }
 
+/** Description of the blocker raised when a rule needs a missing fact, e.g. 'Falta dato: Salario USD/mes'. */
+export function missingDataDescription(field: RuleField): string {
+  return `Falta dato: ${FIELD_LABELS[field]}`
+}
+
 /** Plain-language rule, e.g. 'Si Días desde publicación > 21 → Descartar'. */
 export function describeRule(rule: Pick<Rule, 'conditions' | 'effect' | 'points'>): string {
   return `Si ${rule.conditions.map(describeCondition).join(' y ')} → ${describeEffect(rule)}`
@@ -277,7 +282,7 @@ export function evaluateRules(facts: LeadFacts, rules: Rule[], approvedRuleIds: 
           blockers.push({
             ruleId: rule.id,
             kind: 'missing_data',
-            description: `Falta dato: ${FIELD_LABELS[field]}`,
+            description: missingDataDescription(field),
             field,
           })
         }
