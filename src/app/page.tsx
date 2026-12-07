@@ -14,13 +14,12 @@ async function Today() {
   return (
     <>
       <p className="text-sm text-ink-soft first-letter:uppercase">{formatDay(now)}</p>
+      {/* DOM order = reading order: decisiones, tareas, agente, estancados. */}
       <div className="mt-4 grid grid-cols-[minmax(0,1fr)] gap-4 lg:grid-cols-[minmax(0,2fr)_minmax(0,3fr)] lg:items-start">
-        <div className="flex flex-col gap-4">
-          <DecisionsSection blocked={data.decisions.blocked} reactivate={data.decisions.reactivate} />
-          <StalledSection leads={data.stalled} />
-          <AgentSection />
-        </div>
+        <DecisionsSection blocked={data.decisions.blocked} reactivate={data.decisions.reactivate} />
         <TasksSection {...data.myTasks} now={now} />
+        <AgentSection />
+        <StalledSection leads={data.stalled} />
       </div>
     </>
   )
