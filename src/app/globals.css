@@ -1,26 +1,57 @@
 @import "tailwindcss";
 
+/* Design tokens: a calm, cool "ledger" palette for a tool opened every morning. */
+@theme {
+  --color-paper: #edf0ee;
+  --color-surface: #fbfcfb;
+  --color-sunken: #e3e8e5;
+  --color-line: #cfd7d3;
+  --color-line-strong: #aab6b1;
+  --color-ink: #16262b;
+  --color-ink-soft: #4a5b60;
+  --color-ink-faint: #6b7b80;
+  --color-accent: #1d5c78;
+  --color-accent-strong: #134660;
+  --color-accent-tint: #dbe9ef;
+  --color-danger: #b0281f;
+  --color-danger-tint: #f6dedb;
+  --color-warn: #8a5a00;
+  --color-warn-tint: #f5e8c8;
+  --color-ok: #20653f;
+  --color-ok-tint: #d9eddf;
+
+  --font-sans: ui-sans-serif, system-ui, -apple-system, "Segoe UI", Roboto, "Helvetica Neue", sans-serif;
+  --font-display: Charter, "Iowan Old Style", "Palatino Linotype", Georgia, serif;
+}
+
 :root {
-  --background: #ffffff;
-  --foreground: #171717;
+  color-scheme: light;
 }
 
-@theme inline {
-  --color-background: var(--background);
-  --color-foreground: var(--foreground);
-  --font-sans: var(--font-geist-sans);
-  --font-mono: var(--font-geist-mono);
-}
-
-@media (prefers-color-scheme: dark) {
-  :root {
-    --background: #0a0a0a;
-    --foreground: #ededed;
-  }
+html {
+  background: var(--color-paper);
 }
 
 body {
-  background: var(--background);
-  color: var(--foreground);
-  font-family: Arial, Helvetica, sans-serif;
+  background: var(--color-paper);
+  color: var(--color-ink);
+  font-family: var(--font-sans);
+  font-size: 15px;
+  line-height: 1.45;
+}
+
+:focus-visible {
+  outline: 2px solid var(--color-accent);
+  outline-offset: 2px;
+}
+
+dialog::backdrop {
+  background: rgb(22 38 43 / 0.45);
+}
+
+@media (prefers-reduced-motion: reduce) {
+  * {
+    animation-duration: 0.01ms !important;
+    transition-duration: 0.01ms !important;
+  }
 }
