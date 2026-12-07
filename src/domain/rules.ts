@@ -37,6 +37,25 @@ export const VALUE_LABELS: Partial<Record<RuleField, Record<string, string>>> = 
   opportunity_kind: KIND_LABELS,
 }
 
+export type FieldKind = 'number' | 'boolean' | 'enum' | 'text' | 'list'
+
+/** How the rule editor types each field's value. */
+export const FIELD_KINDS: Record<RuleField, FieldKind> = {
+  days_since_posted: 'number',
+  salary_usd_month: 'number',
+  reputation_rating: 'number',
+  reputation_reviews: 'number',
+  verified_official: 'boolean',
+  company_is_consultancy: 'boolean',
+  remote_from_country: 'enum',
+  company_list: 'enum',
+  opportunity_kind: 'enum',
+  industry: 'text',
+  role_type: 'text',
+  seniority: 'text',
+  contract_modes: 'list',
+}
+
 export const OPERATORS = [
   'lt', 'lte', 'gt', 'gte', 'eq', 'neq', 'in', 'not_in', 'any_in', 'none_in', 'is_true', 'is_false',
 ] as const
@@ -55,6 +74,19 @@ export const OPERATOR_LABELS: Record<Operator, string> = {
   none_in: 'no incluye ninguna de',
   is_true: 'es sí',
   is_false: 'es no',
+}
+
+const OPERATORS_BY_KIND: Record<FieldKind, readonly Operator[]> = {
+  number: ['lt', 'lte', 'gt', 'gte', 'eq', 'neq'],
+  boolean: ['is_true', 'is_false'],
+  enum: ['eq', 'neq', 'in', 'not_in'],
+  text: ['eq', 'neq', 'in', 'not_in'],
+  list: ['any_in', 'none_in'],
+}
+
+/** The operators the editor offers for a field. */
+export function operatorsFor(field: RuleField): Operator[] {
+  return [...OPERATORS_BY_KIND[FIELD_KINDS[field]]]
 }
 
 export const EFFECTS = [

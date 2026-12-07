@@ -61,6 +61,20 @@ describe('strategies', () => {
     expect(setStrategyActive(db, id, false).active).toBe(false)
   })
 
+  it('updateStrategy validates weights and threshold and stamps updatedAt', () => {
+    const db = createTestDb()
+    const s = listStrategies(db)[0]
+    const zero = { fit: 0, compensation: 0, growth: 0, company_quality: 0, hire_probability: 0 }
+    expect(() => updateStrategy(db, s.id, { weights: zero })).toThrow('Al menos un peso debe ser mayor que 0')
+    expect(() => updateStrategy(db, s.id, { threshold: 101 })).toThrow('El umbral va de 0 a 100')
+    expect(() => updateStrategy(db, s.id, { threshold: -1 })).toThrow('El umbral va de 0 a 100')
+    expect(() => updateStrategy(db, s.id, { threshold: 50.5 })).toThrow('El umbral va de 0 a 100')
+    expect(updateStrategy(db, s.id, { threshold: 0, weights: { ...zero, fit: 2 } }).threshold).toBe(0)
+    const later = new Date(Date.now() + 60_000)
+    const u = updateStrategy(db, s.id, { description: 'y' }, later)
+    expect(u.updatedAt).toEqual(later)
+  })
+
   it('counts only active opportunities per strategy', () => {
     const db = createTestDb()
     const id = listStrategies(db)[0].id
@@ -91,9 +105,22 @@ describe('strategies', () => {
     it('rejects rules with no conditions', () => {
       const db = createTestDb()
       const id = listStrategies(db)[0].id
-      expect(() => addRule(db, id, { ...newRule, conditions: [] })).toThrow('La regla necesita al menos una condición')
+      expect(() => addRule(db, id, { ...newRule, conditions: [] })).toThrow('Una regla necesita al menos una condición')
       const r = addRule(db, id, { ...newRule, conditions: [...cond] })
-      expect(() => updateRule(db, Number(r.id), { conditions: [] })).toThrow('La regla necesita al menos una condición')
+      expect(() => updateRule(db, Number(r.id), { conditions: [] })).toThrow('Una regla necesita al menos una condición')
+    })
+
+    it('rejects a points rule without a non-zero integer amount', () => {
+      const db = createTestDb()
+      const id = listStrategies(db)[0].id
+      const points = { ...newRule, conditions: [...cond], effect: 'points' as const }
+      for (const bad of [undefined, 0, 1.5, Number.NaN]) {
+        expect(() => addRule(db, id, { ...points, points: bad })).toThrow('Indica los puntos de la regla')
+      }
+      expect(addRule(db, id, { ...points, points: -5 }).points).toBe(-5)
+      const r = addRule(db, id, { ...newRule, conditions: [...cond] })
+      expect(() => updateRule(db, Number(r.id), { effect: 'points' })).toThrow('Indica los puntos de la regla')
+      expect(updateRule(db, Number(r.id), { effect: 'points', points: 4 }).points).toBe(4)
     })
 
     it('moveRule reorders and renumbers; removeRule closes the gap', () => {

@@ -6,13 +6,13 @@ import type { DB } from '../client'
 import type { Blocker } from '../schema'
 import { activities, blockers, contacts, opportunities, opportunityContacts, tasks } from '../schema'
 import { createTestDb } from '../testing'
-import { findOrCreateCompany, listCompanies, setCompanyList } from './companies'
+import { findOrCreateCompany, listCompanies, setCompanyList, updateCompany } from './companies'
 import * as repo from './opportunities'
 import * as taskHelpers from './opportunity-tasks'
 import * as views from './opportunity-views'
 import {
   buildLeadFacts, closeOpportunity, createOpportunity, getOpportunityDetail, listPipeline, moveStage,
-  reactivateOpportunity, reevaluateStrategy, requalify, setScores, setSubstate, updateFacts,
+  reactivateOpportunity, reevaluateCompany, reevaluateStrategy, requalify, setScores, setSubstate, updateFacts,
   type CreateOpportunityInput, type OpportunityFacts,
 } from './opportunities'
 import { updateSettings } from './settings'
@@ -304,6 +304,32 @@ describe('updateFacts and requalify', () => {
     expect(get(db, opp.id)).toMatchObject({ status: 'active', stage: 'qualified' })
     expect(openBlockers(db, opp.id).map((b) => b.id)).toEqual([confirm.id])
     expect(openTitles(db, opp.id)).toEqual(['Preparar candidatura', 'Resolver bloqueos'])
+  })
+})
+
+describe('reevaluateCompany', () => {
+  it('a lowered reputation that fires a discard rule leaves a confirm blocker and the lead active', () => {
+    const { db, general } = setup()
+    const company = findOrCreateCompany(db, 'Nimbus Labs', { reputationRating: 4.5 })
+    addRule(db, general.id, {
+      conditions: [{ field: 'reputation_rating', operator: 'lt', value: 3 }], effect: 'discard', enabled: true, onMissing: 'skip',
+    })
+    const opp = create(db)
+    updateFacts(db, opp.id, goodFacts(), {}, NOW)
+    const preparing = create(db, { title: 'En preparación' })
+    updateFacts(db, preparing.id, goodFacts(), {}, NOW)
+    moveStage(db, preparing.id, 'preparing', {}, NOW)
+    const other = create(db, { companyName: 'Otra', title: 'Ajena' })
+    updateFacts(db, other.id, goodFacts(), {}, NOW)
+
+    expect(reevaluateCompany(db, company.id, {}, NOW)).toEqual({ changed: 0, wouldDiscard: 0 })
+    updateCompany(db, company.id, { reputationRating: 2.5 })
+    expect(reevaluateCompany(db, company.id, {}, LATER)).toEqual({ changed: 1, wouldDiscard: 1 })
+
+    expect(get(db, opp.id)).toMatchObject({ status: 'active', stage: 'qualified' })
+    expect(openBlockers(db, opp.id)).toEqual([expect.objectContaining({ kind: 'approval', ruleId: expect.any(String) })])
+    expect(openBlockers(db, preparing.id)).toEqual([])
+    expect(openBlockers(db, other.id)).toEqual([])
   })
 })
 

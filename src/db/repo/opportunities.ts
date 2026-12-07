@@ -1,4 +1,4 @@
-import { and, asc, eq, inArray, or } from 'drizzle-orm'
+import { and, asc, eq, inArray, or, type SQL } from 'drizzle-orm'
 import { opportunityKey } from '../../domain/key'
 import {
   CLOSE_REASON_LABELS, STAGE_LABELS, SUBSTATES, SUBSTATE_LABELS,
@@ -9,7 +9,7 @@ import { ruleOutcomeMode } from '../../domain/rule-scope'
 import type { RuleBlocker, RuleResult } from '../../domain/rules'
 import { normalizeUrl } from '../../domain/url'
 import type { DB } from '../client'
-import { blockers, opportunities, strategies } from '../schema'
+import { blockers, companies, opportunities, strategies } from '../schema'
 import type { Blocker, NewOpportunity, Opportunity } from '../schema'
 import { leadRefs, logActivity, type ActivityAuthor, type AuthorOpts } from './activities'
 import { findOrCreateCompany } from './companies'
@@ -368,6 +368,29 @@ function applyQualification(
   syncBlockerTasks(db, opp.id, now)
 }
 
+type Reevaluation = { changed: number; wouldDiscard: number }
+
+/** Requalifies the given leads as a re-evaluation (never closing one) and returns the counts. */
+function requalifyAll(db: DB, ids: number[], author: ActivityAuthor, now: Date): Reevaluation {
+  let changed = 0
+  let wouldDiscard = 0
+  for (const id of ids) {
+    const r = runRequalify(db, id, { author, fromReevaluation: true }, now)
+    if (r.changed) changed++
+    if (r.qualification.kind === 'discard') wouldDiscard++
+  }
+  return { changed, wouldDiscard }
+}
+
+/** Ids of the active leads in Descubierta/Calificada that match `where`. */
+function reevaluableIds(db: DB, where: SQL): number[] {
+  return db.select({ id: opportunities.id }).from(opportunities).where(and(
+    where,
+    eq(opportunities.status, 'active'),
+    inArray(opportunities.stage, ['discovered', 'qualified']),
+  )).orderBy(asc(opportunities.id)).all().map((r) => r.id)
+}
+
 /**
  * Requalifies the active leads of a strategy in Descubierta/Calificada after its rules changed.
  * Leads that would now be discarded are not closed: they get a confirmation blocker.
@@ -377,22 +400,11 @@ export function reevaluateStrategy(
   strategyId: number,
   opts: AuthorOpts = {},
   now = new Date(),
-): { changed: number; wouldDiscard: number } {
+): Reevaluation {
   const author = opts.author ?? 'me'
   return atomically(db, () => {
-    const ids = db.select({ id: opportunities.id }).from(opportunities).where(and(
-      eq(opportunities.strategyId, strategyId),
-      eq(opportunities.status, 'active'),
-      inArray(opportunities.stage, ['discovered', 'qualified']),
-    )).orderBy(asc(opportunities.id)).all().map((r) => r.id)
-
-    let changed = 0
-    let wouldDiscard = 0
-    for (const id of ids) {
-      const r = runRequalify(db, id, { author, fromReevaluation: true }, now)
-      if (r.changed) changed++
-      if (r.qualification.kind === 'discard') wouldDiscard++
-    }
+    const ids = reevaluableIds(db, eq(opportunities.strategyId, strategyId))
+    const { changed, wouldDiscard } = requalifyAll(db, ids, author, now)
 
     const name = db.select({ name: strategies.name }).from(strategies)
       .where(eq(strategies.id, strategyId)).get()?.name ?? String(strategyId)
@@ -401,6 +413,34 @@ export function reevaluateStrategy(
       author,
       summary: `Estrategia «${name}» reevaluada: ${ids.length} oportunidades, ${changed} con cambios, ${wouldDiscard} por confirmar descarte`,
       data: { strategyId, evaluated: ids.length, changed, wouldDiscard },
+    }, now)
+    return { changed, wouldDiscard }
+  })
+}
+
+/**
+ * Same as reevaluateStrategy, for the active leads of one company, after its rule-relevant data
+ * (reputation, industry, consultancy) changed.
+ */
+export function reevaluateCompany(
+  db: DB,
+  companyId: number,
+  opts: AuthorOpts = {},
+  now = new Date(),
+): Reevaluation {
+  const author = opts.author ?? 'me'
+  return atomically(db, () => {
+    const ids = reevaluableIds(db, eq(opportunities.companyId, companyId))
+    const { changed, wouldDiscard } = requalifyAll(db, ids, author, now)
+
+    const name = db.select({ name: companies.name }).from(companies)
+      .where(eq(companies.id, companyId)).get()?.name ?? String(companyId)
+    logActivity(db, {
+      companyId,
+      type: 'company_reevaluated',
+      author,
+      summary: `Empresa «${name}» reevaluada: ${ids.length} oportunidades, ${changed} con cambios, ${wouldDiscard} por confirmar descarte`,
+      data: { companyId, evaluated: ids.length, changed, wouldDiscard },
     }, now)
     return { changed, wouldDiscard }
   })

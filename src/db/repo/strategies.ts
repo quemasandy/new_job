@@ -9,7 +9,13 @@ import type { StrategyConfig } from '../../domain/strategy-templates'
 export type StrategyPatch = Partial<Omit<StrategyConfig, 'rules'>>
 export type StrategyWithRules = Strategy & { rules: Rule[] }
 
-const NO_CONDITIONS = 'La regla necesita al menos una condición'
+const NO_CONDITIONS = 'Una regla necesita al menos una condición'
+const NO_POINTS = 'Indica los puntos de la regla'
+
+function assertValidRule(rule: Pick<Rule, 'conditions' | 'effect' | 'points'>): void {
+  if (rule.conditions.length === 0) throw new Error(NO_CONDITIONS)
+  if (rule.effect === 'points' && !(Number.isInteger(rule.points) && rule.points !== 0)) throw new Error(NO_POINTS)
+}
 
 function toRule(row: StrategyRuleRow): Rule {
   return {
@@ -84,8 +90,14 @@ export function getStrategy(db: DB, id: number): StrategyWithRules | null {
   return row ? { ...row, rules: loadRules(db, id) } : null
 }
 
-export function updateStrategy(db: DB, id: number, patch: StrategyPatch): Strategy {
-  return db.update(strategies).set(patch).where(eq(strategies.id, id)).returning().get()
+export function updateStrategy(db: DB, id: number, patch: StrategyPatch, now = new Date()): Strategy {
+  if (patch.weights && !Object.values(patch.weights).some((w) => w > 0)) {
+    throw new Error('Al menos un peso debe ser mayor que 0')
+  }
+  if (patch.threshold !== undefined && !(Number.isInteger(patch.threshold) && patch.threshold >= 0 && patch.threshold <= 100)) {
+    throw new Error('El umbral va de 0 a 100')
+  }
+  return db.update(strategies).set({ ...patch, updatedAt: now }).where(eq(strategies.id, id)).returning().get()
 }
 
 export function setStrategyActive(db: DB, id: number, active: boolean): Strategy {
@@ -113,7 +125,7 @@ export function duplicateStrategy(db: DB, id: number): StrategyWithRules {
 }
 
 export function addRule(db: DB, strategyId: number, rule: Omit<Rule, 'id'>): Rule {
-  if (rule.conditions.length === 0) throw new Error(NO_CONDITIONS)
+  assertValidRule(rule)
   const [{ next }] = db.select({ next: sql<number>`coalesce(max(${strategyRules.position}) + 1, 0)` })
     .from(strategyRules).where(eq(strategyRules.strategyId, strategyId)).all()
   const row = db.insert(strategyRules)
@@ -125,7 +137,7 @@ export function updateRule(db: DB, ruleId: number, patch: Partial<Omit<Rule, 'id
   const current = db.select().from(strategyRules).where(eq(strategyRules.id, ruleId)).get()
   if (!current) throw new Error(`Regla ${ruleId} no existe`)
   const merged = { ...toRule(current), ...patch }
-  if (merged.conditions.length === 0) throw new Error(NO_CONDITIONS)
+  assertValidRule(merged)
   const row = db.update(strategyRules).set(ruleValues(merged)).where(eq(strategyRules.id, ruleId))
     .returning().get()
   return toRule(row)

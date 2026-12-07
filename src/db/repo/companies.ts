@@ -93,3 +93,9 @@ export function listCompanyLists(db: DB, strategyId: number): (CompanyList & { c
     .all()
     .map((r) => ({ ...r.list, companyName: r.companyName }))
 }
+
+/** Removes a company from a strategy's list: only the list entry goes, never the company or its leads. */
+export function removeCompanyFromList(db: DB, strategyId: number, companyId: number): void {
+  db.delete(companyLists)
+    .where(and(eq(companyLists.strategyId, strategyId), eq(companyLists.companyId, companyId))).run()
+}

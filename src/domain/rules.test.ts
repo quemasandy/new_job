@@ -3,11 +3,14 @@ import {
   EFFECTS,
   EFFECT_LABELS,
   FIELD_DEFAULT_ON_MISSING,
+  FIELD_KINDS,
   FIELD_LABELS,
   OPERATORS,
   OPERATOR_LABELS,
   RULE_FIELDS,
+  VALUE_LABELS,
   describeRule,
+  operatorsFor,
   evaluateRules,
   missingFieldMarker,
   type Condition,
@@ -507,5 +510,29 @@ describe('evaluateRules mechanics', () => {
     expect(fires({ verified_official: true }, { field: 'verified_official', operator: 'is_false' })).toBe(false)
     expect(fires({ remote_from_country: 'yes' }, { field: 'remote_from_country', operator: 'is_true' })).toBe(true)
     expect(fires({ remote_from_country: 'no' }, { field: 'remote_from_country', operator: 'is_false' })).toBe(true)
+  })
+})
+
+describe('field kinds', () => {
+  it('types every field, with value labels for enum and list fields', () => {
+    expect(Object.keys(FIELD_KINDS).sort()).toEqual([...RULE_FIELDS].sort())
+    expect(FIELD_KINDS).toMatchObject({
+      days_since_posted: 'number', salary_usd_month: 'number', reputation_rating: 'number', reputation_reviews: 'number',
+      verified_official: 'boolean', company_is_consultancy: 'boolean',
+      remote_from_country: 'enum', company_list: 'enum', opportunity_kind: 'enum',
+      industry: 'text', role_type: 'text', seniority: 'text', contract_modes: 'list',
+    })
+    for (const f of RULE_FIELDS) {
+      if (FIELD_KINDS[f] === 'enum' || FIELD_KINDS[f] === 'list') expect(VALUE_LABELS[f]).toBeDefined()
+    }
+  })
+
+  it('offers the operators of each kind, all known', () => {
+    expect(operatorsFor('salary_usd_month')).toEqual(['lt', 'lte', 'gt', 'gte', 'eq', 'neq'])
+    expect(operatorsFor('verified_official')).toEqual(['is_true', 'is_false'])
+    expect(operatorsFor('company_list')).toEqual(['eq', 'neq', 'in', 'not_in'])
+    expect(operatorsFor('seniority')).toEqual(['eq', 'neq', 'in', 'not_in'])
+    expect(operatorsFor('contract_modes')).toEqual(['any_in', 'none_in'])
+    for (const f of RULE_FIELDS) for (const o of operatorsFor(f)) expect(OPERATORS).toContain(o)
   })
 })

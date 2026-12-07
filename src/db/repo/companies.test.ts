@@ -3,7 +3,7 @@ import { opportunities } from '../schema'
 import { createTestDb } from '../testing'
 import {
   DuplicateCompanyError, createCompany, findOrCreateCompany, listCompanies, listCompanyLists,
-  setCompanyList, updateCompany,
+  removeCompanyFromList, setCompanyList, updateCompany,
 } from './companies'
 import { listStrategies } from './strategies'
 
@@ -61,5 +61,16 @@ describe('companies', () => {
     expect(lists[0]).toMatchObject({ list: 'excluded', status: 'suggested', companyName: 'Acme' })
     setCompanyList(db, s, c.id, 'plan_b')
     expect(listCompanyLists(db, s)[0]).toMatchObject({ list: 'plan_b', status: 'accepted' })
+  })
+
+  it('removeCompanyFromList deletes only the list entry', () => {
+    const db = createTestDb()
+    const s = listStrategies(db)[0].id
+    const c = createCompany(db, { name: 'Acme' })
+    setCompanyList(db, s, c.id, 'included')
+    removeCompanyFromList(db, s, c.id)
+    expect(listCompanyLists(db, s)).toEqual([])
+    expect(listCompanies(db).map((x) => x.name)).toEqual(['Acme'])
+    removeCompanyFromList(db, s, c.id)
   })
 })
