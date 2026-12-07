@@ -9,6 +9,7 @@ import {
   RULE_FIELDS,
   describeRule,
   evaluateRules,
+  missingFieldMarker,
   type Condition,
   type Effect,
   type LeadFacts,
@@ -372,6 +373,50 @@ describe('evaluateRules with "Búsqueda general"', () => {
     const both = evaluateRules(facts, RULES, ['general-salary-floor', 'general-salary-target'])
     expect(both.outcome).toBe('ok')
     expect(both.blockers).toEqual([])
+  })
+})
+
+describe('evaluateRules with an accepted missing field (missing:<field> in approvedRuleIds)', () => {
+  it('builds the marker from the field', () => {
+    expect(missingFieldMarker('salary_usd_month')).toBe('missing:salary_usd_month')
+  })
+
+  it('a missing field with its marker raises no blocker and fires nothing', () => {
+    const r = evaluateRules(without('salary_usd_month'), RULES, ['missing:salary_usd_month'])
+    expect(r).toMatchObject({ outcome: 'ok', blockers: [], fired: [] })
+  })
+
+  it('once the field is known its rules apply again, marker or not', () => {
+    const marker = ['missing:salary_usd_month']
+    expect(evaluateRules(withFacts({ salary_usd_month: 2800 }), RULES, marker).blockers).toEqual([
+      { ruleId: 'general-salary-target', kind: 'approval', description: 'Salario entre piso y meta' },
+    ])
+    expect(evaluateRules(withFacts({ salary_usd_month: 1200 }), RULES, marker)).toMatchObject({
+      outcome: 'discard', discardReason: 'Si Salario USD/mes < 2500 → Descartar',
+    })
+    const bonus = customRule([{ field: 'salary_usd_month', operator: 'gte', value: 5000 }], 'points', { points: 10 })
+    expect(evaluateRules({}, [bonus], marker)).toMatchObject({ points: 0, fired: [] })
+    expect(evaluateRules({ salary_usd_month: 5200 }, [bonus], marker)).toMatchObject({
+      points: 10, fired: [expect.objectContaining({ ruleId: 'custom', effect: 'points' })],
+    })
+  })
+
+  it('an unmarked missing field of the same rule still blocks, and the rule never fires while a fact is missing', () => {
+    const rule = customRule(
+      [
+        { field: 'remote_from_country', operator: 'eq', value: 'no' },
+        { field: 'salary_usd_month', operator: 'lt', value: 2500 },
+      ],
+      'discard',
+      { onMissing: 'block' },
+    )
+    expect(evaluateRules({}, [rule], ['missing:salary_usd_month'])).toMatchObject({
+      outcome: 'needs_validation',
+      fired: [],
+      blockers: [{ ruleId: 'custom', kind: 'missing_data', description: 'Falta dato: Remoto desde tu país', field: 'remote_from_country' }],
+    })
+    expect(evaluateRules({ remote_from_country: 'no' }, [rule], ['missing:salary_usd_month']))
+      .toMatchObject({ outcome: 'ok', blockers: [], fired: [] })
   })
 })
 

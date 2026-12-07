@@ -158,6 +158,15 @@ export function missingDataDescription(field: RuleField): string {
   return `Falta dato: ${FIELD_LABELS[field]}`
 }
 
+/**
+ * The approvedRuleIds entry by which the user accepts that a field stays unknown for a lead: while
+ * missing, that field raises no missing-data blocker (as if every rule skipped it). Once known,
+ * the marker has no effect.
+ */
+export function missingFieldMarker(field: RuleField): string {
+  return `missing:${field}`
+}
+
 /** Plain-language rule, e.g. 'Si Días desde publicación > 21 → Descartar'. */
 export function describeRule(rule: Pick<Rule, 'conditions' | 'effect' | 'points'>): string {
   return `Si ${rule.conditions.map(describeCondition).join(' y ')} → ${describeEffect(rule)}`
@@ -244,7 +253,9 @@ function holds(fact: FactValue, c: Condition): boolean {
 
 /**
  * Evaluates the rules in order over a lead's facts. Disabled rules and rules
- * approved for this lead (approvedRuleIds) have no effect at all.
+ * approved for this lead (approvedRuleIds) have no effect at all. A missing field
+ * accepted with its missingFieldMarker in approvedRuleIds raises no blocker; a
+ * rule never fires while any of its facts is missing.
  */
 export function evaluateRules(facts: LeadFacts, rules: Rule[], approvedRuleIds: string[] = []): RuleResult {
   const approved = new Set(approvedRuleIds)
@@ -277,7 +288,7 @@ export function evaluateRules(facts: LeadFacts, rules: Rule[], approvedRuleIds: 
     if (missing.length > 0) {
       if (rule.onMissing === 'block' && BLOCKING_EFFECTS.has(rule.effect)) {
         for (const field of missing) {
-          if (blockedFields.has(field)) continue
+          if (blockedFields.has(field) || approved.has(missingFieldMarker(field))) continue
           blockedFields.add(field)
           blockers.push({
             ruleId: rule.id,

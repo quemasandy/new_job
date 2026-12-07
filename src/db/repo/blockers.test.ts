@@ -7,10 +7,10 @@ import { activities, blockers, tasks } from '../schema'
 import { createTestDb, createTestLead, generalStrategy, goodFacts, noSalaryFacts } from '../testing'
 import { addManualBlocker, resolveBlocker } from './blockers'
 import {
-  closeOpportunity, reevaluateStrategy, requalify, setScores, updateFacts,
+  closeOpportunity, reactivateOpportunity, reevaluateStrategy, requalify, setScores, updateFacts,
 } from './opportunities'
 import { loadOpportunity, openBlockersOf, openTasksOf } from './opportunity-tasks'
-import { getStrategy, updateStrategy } from './strategies'
+import { addRule, getStrategy, updateStrategy } from './strategies'
 
 const NOW = new Date(2026, 11, 7, 10, 0)
 const LATER = addDays(NOW, 2)
@@ -96,24 +96,67 @@ describe('resolveBlocker', () => {
     expect(loadOpportunity(db, opp.id).stage).toBe('qualified')
   })
 
-  it('resolving "Falta dato: Salario USD/mes" approves both salary rules, so the lead qualifies without salary', () => {
-    const db = createTestDb()
-    const { floor, target } = salaryRuleIds(db)
+  /** A lead in Descubierta whose "Falta dato: Salario USD/mes" was resolved with the salary still unknown. */
+  function acceptedSalaryGap(db: DB) {
     const opp = createTestLead(db, {}, NOW)
     updateFacts(db, opp.id, noSalaryFacts(NOW), {}, NOW)
     const [missing] = openBlockersOf(db, opp.id)
-    expect(missing).toMatchObject({ kind: 'missing_data', description: 'Falta dato: Salario USD/mes', ruleId: floor })
-
+    expect(missing).toMatchObject({
+      kind: 'missing_data', description: 'Falta dato: Salario USD/mes', ruleId: salaryRuleIds(db).floor,
+    })
     resolveBlocker(db, missing.id, 'No publican salario; sigo igual', {}, LATER)
+    return opp
+  }
+  const salary = (amount: number) => ({ salaryMin: amount, salaryCurrency: 'USD', salaryPeriod: 'month' as const })
+
+  it('resolving "Falta dato: Salario USD/mes" accepts the gap: the lead qualifies without salary, no rule is approved', () => {
+    const db = createTestDb()
+    const opp = acceptedSalaryGap(db)
     const o = loadOpportunity(db, opp.id)
-    expect([...o.approvedRuleIds].sort()).toEqual([floor, target].sort())
+    expect(o.approvedRuleIds).toEqual(['missing:salary_usd_month'])
     expect(o).toMatchObject({ stage: 'qualified', status: 'active', qualification: { kind: 'ready' } })
     expect(openBlockersOf(db, opp.id)).toEqual([])
     expect(openTitles(db, opp.id)).toEqual(['Preparar candidatura'])
+    expect(activitiesOf(db, 'blocker_resolved')[0].data).toMatchObject({ approvedRuleIds: ['missing:salary_usd_month'] })
     expect(requalify(db, opp.id, {}, LATER).kind).toBe('ready')
+    expect(reevaluateStrategy(db, generalStrategy(db).id, {}, LATER)).toEqual({ changed: 0, wouldDiscard: 0 })
+    expect(openBlockersOf(db, opp.id)).toEqual([])
   })
 
-  it('never duplicates an approved rule id', () => {
+  it('after accepting the gap, a salary of 2800 still asks for approval ("Salario entre piso y meta")', () => {
+    const db = createTestDb()
+    const opp = acceptedSalaryGap(db)
+    updateFacts(db, opp.id, salary(2800), {}, addDays(LATER, 1))
+    expect(openBlockersOf(db, opp.id)).toEqual([expect.objectContaining({
+      kind: 'approval', ruleId: salaryRuleIds(db).target, description: 'Salario entre piso y meta',
+    })])
+    expect(loadOpportunity(db, opp.id)).toMatchObject({ status: 'active', stage: 'qualified' })
+    expect(openTitles(db, opp.id)).toEqual(['Preparar candidatura', 'Resolver bloqueos'])
+  })
+
+  it('after accepting the gap, a salary of 1200 still discards the lead', () => {
+    const db = createTestDb()
+    const opp = acceptedSalaryGap(db)
+    updateFacts(db, opp.id, salary(1200), {}, addDays(LATER, 1))
+    expect(loadOpportunity(db, opp.id)).toMatchObject({
+      status: 'closed', closeReason: 'discarded', closeNote: 'Si Salario USD/mes < 2500 → Descartar',
+    })
+  })
+
+  it('after accepting the gap, a points rule on the salary adds its points once the salary is known', () => {
+    const db = createTestDb()
+    const bonus = addRule(db, generalStrategy(db).id, {
+      conditions: [{ field: 'salary_usd_month', operator: 'gte', value: 5000 }], effect: 'points', points: 10,
+      enabled: true, onMissing: 'skip',
+    })
+    const opp = acceptedSalaryGap(db)
+    expect(setScores(db, opp.id, subs(70), {}, LATER).opportunity.score).toBe(70)
+    const { opportunity } = updateFacts(db, opp.id, salary(5200), {}, addDays(LATER, 1))
+    expect(opportunity.score).toBe(80)
+    expect(opportunity.ruleResult!.fired).toEqual([expect.objectContaining({ ruleId: bonus.id, effect: 'points' })])
+  })
+
+  it('keeps earlier approvals and appends the field marker', () => {
     const db = createTestDb()
     const { floor, target } = salaryRuleIds(db)
     const opp = createTestLead(db, {}, NOW)
@@ -123,7 +166,26 @@ describe('resolveBlocker', () => {
     const [missing] = openBlockersOf(db, opp.id)
     expect(missing).toMatchObject({ kind: 'missing_data', ruleId: floor })
     resolveBlocker(db, missing.id, 'Sigo sin salario', {}, LATER)
-    expect(loadOpportunity(db, opp.id).approvedRuleIds).toEqual([target, floor])
+    expect(loadOpportunity(db, opp.id).approvedRuleIds).toEqual([target, 'missing:salary_usd_month'])
+  })
+
+  it('does not duplicate an approval the lead already has', () => {
+    const db = createTestDb()
+    const opp = createTestLead(db, {}, NOW)
+    updateFacts(db, opp.id, goodFacts(NOW), {}, NOW)
+    const strict = addRule(db, generalStrategy(db).id, {
+      conditions: [{ field: 'salary_usd_month', operator: 'lt', value: 5000 }], effect: 'discard', enabled: true, onMissing: 'block',
+    })
+    reevaluateStrategy(db, generalStrategy(db).id, {}, NOW)
+    const [confirm] = openBlockersOf(db, opp.id)
+    expect(confirm).toMatchObject({ kind: 'approval', ruleId: strict.id })
+    closeOpportunity(db, opp.id, 'discarded', {}, NOW)
+    reactivateOpportunity(db, opp.id, {}, LATER) // approves the culprit; the confirmation stays open
+    expect(loadOpportunity(db, opp.id).approvedRuleIds).toEqual([strict.id])
+
+    resolveBlocker(db, confirm.id, 'Mantener', {}, LATER)
+    expect(loadOpportunity(db, opp.id)).toMatchObject({ approvedRuleIds: [strict.id], status: 'active' })
+    expect(activitiesOf(db, 'blocker_resolved')[0].data).toMatchObject({ approvedRuleIds: [] })
   })
 
   it('resolving the threshold confirmation keeps the lead active', () => {
@@ -148,7 +210,6 @@ describe('resolveBlocker', () => {
 
   it('on a closed lead only marks it resolved and records the approvals', () => {
     const db = createTestDb()
-    const { floor, target } = salaryRuleIds(db)
     const opp = createTestLead(db, {}, NOW)
     updateFacts(db, opp.id, noSalaryFacts(NOW), {}, NOW)
     const [missing] = openBlockersOf(db, opp.id)
@@ -158,7 +219,7 @@ describe('resolveBlocker', () => {
     resolveBlocker(db, missing.id, 'Ya no importa', {}, LATER)
     const after = loadOpportunity(db, opp.id)
     expect(blockerById(db, missing.id).resolvedAt).toEqual(LATER)
-    expect([...after.approvedRuleIds].sort()).toEqual([floor, target].sort())
+    expect(after.approvedRuleIds).toEqual(['missing:salary_usd_month'])
     expect(after).toMatchObject({ status: 'closed', stage: 'discovered', qualification: before.qualification })
     expect(openTasksOf(db, opp.id)).toEqual([])
     expect(activitiesOf(db, 'blocker_resolved')).toHaveLength(1)
