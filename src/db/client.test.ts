@@ -1,16 +1,22 @@
 import fs from 'node:fs'
+import os from 'node:os'
 import path from 'node:path'
-import { afterEach, describe, expect, it } from 'vitest'
+import { afterEach, beforeEach, describe, expect, it } from 'vitest'
 import { closeDb, getDb } from './client'
 import { listStrategies } from './repo/strategies'
 
-const dir = '/tmp/claude-0/s/258322346087/scratchpad/dbtest'
+let dir: string
 
 describe('getDb', () => {
+  beforeEach(() => {
+    dir = fs.mkdtempSync(path.join(os.tmpdir(), 'jas-'))
+  })
+
   afterEach(() => {
     closeDb()
     delete process.env.JAS_DB_PATH
     fs.rmSync(dir, { recursive: true, force: true })
+    expect(fs.existsSync(dir)).toBe(false)
   })
 
   it('honours JAS_DB_PATH, creates the folder, migrates and seeds; is a singleton', () => {
