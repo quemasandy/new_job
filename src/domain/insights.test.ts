@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { DEFAULT_STALL_DAYS } from './today'
+import { DEFAULT_STALL_DAYS, daysInStage, todayView } from './today'
 import {
   CAUSALITY_NOTE,
   GROUP_DIMENSIONS,
@@ -25,6 +25,7 @@ const base: JourneyInput = {
     { at: d(3), to: 'qualified' },
     { at: d(4), to: 'applied' },
   ],
+  statusEvents: [],
   openBlockers: 0,
   endedAt: null,
 }
@@ -106,6 +107,65 @@ describe('leadJourney', () => {
       DEFAULT_STALL_DAYS,
     )
     expect(r.situation).toBe('won')
+  })
+
+  describe('closed periods count in no stage', () => {
+    // Qualified 40 days ago, closed 38 days ago, reactivated today.
+    const NOW_R = new Date(2026, 11, 20, 12, 0)
+    const ago = (n: number) => new Date(2026, 11, 20 - n, 12, 0)
+    const reactivated: JourneyInput = {
+      status: 'active',
+      stage: 'qualified',
+      createdAt: ago(40),
+      events: [{ at: ago(40), to: 'qualified' }],
+      statusEvents: [{ at: ago(38), type: 'closed' }, { at: NOW_R, type: 'reactivated' }],
+      openBlockers: 0,
+      endedAt: null,
+    }
+
+    it('a lead reactivated today has 0 days in Calificada and is not stalled — Hoy agrees', () => {
+      const r = leadJourney(reactivated, NOW_R, DEFAULT_STALL_DAYS)
+      expect(r.daysInCurrentStage).toBe(0)
+      expect(r.situation).toBe('advancing')
+      expect(r.daysByStage).toEqual({ qualified: 2 })
+
+      // Hoy reads the same lead from its stageChangedAt, which reactivation resets.
+      const hoy = todayView(
+        [{ id: 1, status: 'active', stage: 'qualified', stageChangedAt: NOW_R, reactivateAt: null, myOpenBlockers: 0 }],
+        [], NOW_R, DEFAULT_STALL_DAYS,
+      )
+      expect(hoy.stalled).toEqual([])
+      expect(daysInStage(NOW_R, NOW_R)).toBe(r.daysInCurrentStage)
+    })
+
+    it('the time since reactivation adds to the stage (re-entries still sum) and can stall it', () => {
+      const r = leadJourney(reactivated, ago(-5), DEFAULT_STALL_DAYS)
+      expect(r.daysByStage).toEqual({ qualified: 2 + 5 })
+      expect(r.daysInCurrentStage).toBe(5)
+      expect(r.situation).toBe('stalled')
+    })
+
+    it('the stage clock starts at the later of the last stage change and the last reactivation', () => {
+      const moved = leadJourney({
+        ...reactivated,
+        stage: 'preparing',
+        events: [...reactivated.events, { at: ago(-2), to: 'preparing' }],
+      }, ago(-3), DEFAULT_STALL_DAYS)
+      expect(moved.daysByStage).toEqual({ qualified: 2 + 2, preparing: 1 })
+      expect(moved.daysInCurrentStage).toBe(1)
+    })
+
+    it('a lead closed again counts nothing after its last closure', () => {
+      const r = leadJourney({
+        ...reactivated,
+        status: 'closed',
+        statusEvents: [...reactivated.statusEvents, { at: ago(-4), type: 'closed' }],
+        endedAt: ago(-4),
+      }, ago(-10), DEFAULT_STALL_DAYS)
+      expect(r.daysByStage).toEqual({ qualified: 2 + 4 })
+      expect(r.daysInCurrentStage).toBe(4)
+      expect(r.situation).toBe('closed')
+    })
   })
 
   it('has Spanish situation labels', () => {

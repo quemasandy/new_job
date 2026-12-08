@@ -1,16 +1,18 @@
 import { addDays, subDays } from 'date-fns'
 import { describe, expect, it } from 'vitest'
 import { funnelCounts } from '../../domain/funnel'
+import { leadJourney } from '../../domain/insights'
 import { cvVersions } from '../schema'
 import { createTestDb, createTestLead, generalStrategy, goodFacts } from '../testing'
 import { markResponse, recordApplication } from './applications'
 import { addContact } from './contacts'
 import { addManualBlocker } from './blockers'
 import { loadDashboardData } from './dashboard'
-import { closeOpportunity, moveStage, setScores, updateFacts } from './opportunities'
+import { closeOpportunity, moveStage, reactivateOpportunity, setScores, updateFacts } from './opportunities'
 import { upsertOffer } from './offers'
 import { findOrCreateCompany, updateCompany } from './companies'
 import { listStrategies } from './strategies'
+import { loadTodayData } from './today-data'
 
 const NOW = new Date(2026, 11, 7, 12, 0)
 const ago = (days: number) => subDays(NOW, days)
@@ -60,6 +62,25 @@ describe('loadDashboardData', () => {
     const { whyStopped } = loadDashboardData(db, {}, NOW)
     expect(whyStopped.discardReasons).toEqual(['Salario bajo el piso'])
     expect(whyStopped.closed).toHaveLength(2)
+  })
+
+  it('a lead reactivated today after 38 days closed has 0 days in Calificada and is not stalled, as in Hoy', () => {
+    const db = createTestDb()
+    const lead = createTestLead(db, { stage: 'qualified' }, ago(40))
+    closeOpportunity(db, lead.id, 'paused', {}, ago(38))
+    reactivateOpportunity(db, lead.id, {}, NOW)
+
+    const data = loadDashboardData(db, {}, NOW)
+    expect(data.journeys[0].statusEvents).toEqual([{ at: ago(38), type: 'closed' }, { at: NOW, type: 'reactivated' }])
+    const journey = leadJourney(data.journeys[0], NOW, data.settings.stallDays)
+    expect(journey).toEqual({ daysByStage: { qualified: 2 }, daysInCurrentStage: 0, situation: 'advancing' })
+
+    expect(loadTodayData(db, NOW).stalled).toEqual([])
+    // Five days later both screens call it stalled, from the same clock.
+    const later = addDays(NOW, 5)
+    expect(leadJourney(loadDashboardData(db, {}, later).journeys[0], later, data.settings.stallDays))
+      .toMatchObject({ daysInCurrentStage: 5, situation: 'stalled' })
+    expect(loadTodayData(db, later).stalled.map((l) => [l.id, l.daysInStage])).toEqual([[lead.id, 5]])
   })
 
   it('excludes a lead discovered 20 days ago from discoveredLast14d', () => {

@@ -16,9 +16,39 @@ export type JourneyInput = {
   status: OpportunityStatus
   stage: Stage
   createdAt: Date
+  /** Stage changes (creation included). */
   events: { at: Date; to: Stage }[]
+  /** Closures and reactivations: a closed period counts in no stage; a reactivation restarts the same stage. */
+  statusEvents: { at: Date; type: 'closed' | 'reactivated' }[]
   openBlockers: number
   endedAt: Date | null
+}
+
+type Segment = { stage: Stage; start: Date; end: Date | null }
+
+/**
+ * The lead's time split into stage segments: a stage change ends the open segment and starts one of
+ * the new stage; a closure only ends it; a reactivation starts a new segment of the stage it was
+ * closed in. Ties keep stage changes before closures and reactivations.
+ */
+function journeySegments(input: JourneyInput): Segment[] {
+  const marks = [
+    ...input.events.map((e) => ({ at: e.at, kind: 'stage' as const, to: e.to })),
+    ...input.statusEvents.map((e) => ({ at: e.at, kind: e.type, to: null })),
+  ].sort((a, b) => a.at.getTime() - b.at.getTime())
+
+  const segments: Segment[] = []
+  const firstStage = marks.find((m) => m.kind === 'stage')
+  if (!firstStage || firstStage.at.getTime() > input.createdAt.getTime()) {
+    segments.push({ stage: firstStage ? 'discovered' : input.stage, start: input.createdAt, end: null })
+  }
+  for (const m of marks) {
+    const open = segments.at(-1)
+    if (open && open.end === null) open.end = m.at
+    if (m.kind === 'stage') segments.push({ stage: m.to, start: m.at, end: null })
+    else if (m.kind === 'reactivated') segments.push({ stage: open?.stage ?? input.stage, start: m.at, end: null })
+  }
+  return segments
 }
 
 export function leadJourney(
@@ -31,26 +61,15 @@ export function leadJourney(
   situation: Situation
 } {
   const end = input.endedAt ?? now
-  const events = [...input.events].sort((a, b) => a.at.getTime() - b.at.getTime())
-
-  const segments: { stage: Stage; start: Date }[] = []
-  if (events.length === 0) {
-    segments.push({ stage: input.stage, start: input.createdAt })
-  } else {
-    if (events[0].at.getTime() > input.createdAt.getTime()) {
-      segments.push({ stage: 'discovered', start: input.createdAt })
-    }
-    for (const e of events) segments.push({ stage: e.to, start: e.at })
-  }
+  const segments = journeySegments(input)
 
   const daysByStage: Partial<Record<Stage, number>> = {}
-  segments.forEach((seg, i) => {
-    const segEnd = i + 1 < segments.length ? segments[i + 1].start : end
-    daysByStage[seg.stage] =
-      (daysByStage[seg.stage] ?? 0) + differenceInCalendarDays(segEnd, seg.start)
-  })
+  for (const seg of segments) {
+    daysByStage[seg.stage] = (daysByStage[seg.stage] ?? 0) + differenceInCalendarDays(seg.end ?? end, seg.start)
+  }
 
-  const daysInCurrentStage = daysInStage(segments[segments.length - 1].start, end)
+  const current = segments[segments.length - 1]
+  const daysInCurrentStage = daysInStage(current.start, current.end ?? end)
 
   let situation: Situation
   if (input.status === 'won') situation = 'won'

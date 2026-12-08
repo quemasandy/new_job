@@ -1,5 +1,5 @@
 import { differenceInCalendarDays } from 'date-fns'
-import { count, eq, isNull } from 'drizzle-orm'
+import { count, eq, inArray, isNull } from 'drizzle-orm'
 import { countLastNDays, type FunnelLead } from '../../domain/funnel'
 import {
   bucketDaysSincePosted, bucketScore, type AppliedLead, type GroupDimension, type JourneyInput,
@@ -52,11 +52,13 @@ export type DashboardFeedback = {
 }
 
 type StageEvent = { at: Date; to: Stage }
+type StatusEvent = JourneyInput['statusEvents'][number]
 
 /**
  * Everything the Dashboard computes from, in a fixed handful of queries (no per-lead queries).
  * The period is a cohort: leads discovered since `from`; the stage history comes from the
- * `stage_change` activities, so a lead that went back keeps the furthest stage it reached.
+ * `stage_change` activities, so a lead that went back keeps the furthest stage it reached, and the
+ * `closed`/`reactivated` ones mark the periods the journey counts in no stage.
  */
 export function loadDashboardData(db: DB, filter: DashboardFilter = {}, now = new Date()): DashboardData {
   const byStrategy = filter.strategyId !== undefined ? eq(opportunities.strategyId, filter.strategyId) : undefined
@@ -87,6 +89,16 @@ export function loadDashboardData(db: DB, filter: DashboardFilter = {}, now = ne
     const list = eventsByLead.get(a.opportunityId) ?? []
     list.push({ at: a.at, to: (a.data as { to: Stage }).to })
     eventsByLead.set(a.opportunityId, list)
+  }
+  const statusEventsByLead = new Map<number, StatusEvent[]>()
+  const statusChanges = db.select({ opportunityId: activities.opportunityId, at: activities.at, type: activities.type })
+    .from(activities).where(inArray(activities.type, ['closed', 'reactivated']))
+    .orderBy(activities.at, activities.id).all()
+  for (const a of statusChanges) {
+    if (a.opportunityId === null || !ids.has(a.opportunityId)) continue
+    const list = statusEventsByLead.get(a.opportunityId) ?? []
+    list.push({ at: a.at, type: a.type as StatusEvent['type'] })
+    statusEventsByLead.set(a.opportunityId, list)
   }
 
   const openBlockers = new Map(
@@ -156,6 +168,7 @@ export function loadDashboardData(db: DB, filter: DashboardFilter = {}, now = ne
       stage: opp.stage,
       createdAt: opp.createdAt,
       events,
+      statusEvents: statusEventsByLead.get(opp.id) ?? [],
       openBlockers: opp.status === 'active' ? (openBlockers.get(opp.id) ?? 0) : 0,
       endedAt: opp.status === 'active' ? null : opp.closedAt,
     })
