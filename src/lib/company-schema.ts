@@ -45,9 +45,9 @@ export const companyFormSchema = z.object({
   reputationOrigin: z.enum(['search', 'manual']).nullish().transform((v) => v ?? null),
   notes: text,
 }).superRefine((c, ctx) => {
-  if (c.reputationRating !== null && c.reputationOrigin === null) {
+  if ((c.reputationRating !== null || c.reputationReviews !== null) && c.reputationOrigin === null) {
     ctx.addIssue({ code: 'custom', path: ['reputationOrigin'], message: 'Indica el origen de la reputación' })
-  } else if (c.reputationRating !== null && c.reputationOrigin === 'search' && c.reputationSourceUrl === null) {
+  } else if (c.reputationOrigin === 'search' && c.reputationSourceUrl === null) {
     ctx.addIssue({ code: 'custom', path: ['reputationSourceUrl'], message: 'El origen "Búsqueda" necesita el enlace de la fuente' })
   }
 })

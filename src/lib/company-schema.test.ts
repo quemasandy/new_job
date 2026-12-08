@@ -35,8 +35,22 @@ describe('companyFormSchema', () => {
     }).reputationSourceUrl).toBe('https://x.test/a')
   })
 
+  it('origin "search" always needs its source, with or without a rating', () => {
+    expect(msg({ ...base, reputationReviews: '10', reputationOrigin: 'search' })).toBe('El origen "Búsqueda" necesita el enlace de la fuente')
+    expect(msg({ ...base, reputationOrigin: 'search' })).toBe('El origen "Búsqueda" necesita el enlace de la fuente')
+  })
+
+  it('reviews need an origin too', () => {
+    expect(msg({ ...base, reputationReviews: '10' })).toBe('Indica el origen de la reputación')
+  })
+
+  it('origin "manual" needs no source for a rating or reviews', () => {
+    expect(msg({ ...base, reputationRating: '4', reputationOrigin: 'manual' })).toBeNull()
+    expect(msg({ ...base, reputationReviews: '10', reputationOrigin: 'manual' })).toBeNull()
+  })
+
   it('reviews are integers from 0', () => {
-    expect(companyFormSchema.parse({ ...base, reputationReviews: '310' }).reputationReviews).toBe(310)
+    expect(companyFormSchema.parse({ ...base, reputationReviews: '310', reputationOrigin: 'manual' }).reputationReviews).toBe(310)
     expect(msg({ ...base, reputationReviews: '-1' })).toBe('Las reseñas son un entero desde 0')
     expect(msg({ ...base, reputationReviews: '2,5' })).toBe('Las reseñas son un entero desde 0')
   })
