@@ -12,9 +12,12 @@ import { getSettings } from './settings'
 // The offer of a lead (one per lead), kept in its original currency and normalized to USD/month.
 
 export type OfferInput = {
+  /** A number needs its currency and period in the same input. */
   originalAmount?: number | null
-  currency: string
-  period: Offer['period']
+  /** Left out ⇒ the stored one (USD on a new offer). */
+  currency?: string
+  /** Left out ⇒ the stored one (month on a new offer). */
+  period?: Offer['period']
   benefits?: string | null
   contractMode?: string | null
   deadline?: Date | null
@@ -32,7 +35,9 @@ function amountText(o: Offer): string {
 
 /**
  * Records the lead's offer, or updates it (optional fields left out keep their value), with the
- * amount normalized to USD/month. An active lead before Oferta moves there.
+ * amount normalized to USD/month. An active lead before Oferta moves there. An amount always comes
+ * with its currency and period, and a stored amount is never reinterpreted under a new currency or
+ * period given without it.
  */
 export function upsertOffer(
   db: DB,
@@ -45,12 +50,21 @@ export function upsertOffer(
   return atomically(db, () => {
     const opp = loadOpportunity(db, opportunityId)
     const existing = db.select().from(offers).where(eq(offers.opportunityId, opportunityId)).get()
+    if (typeof input.originalAmount === 'number' && (input.currency === undefined || input.period === undefined)) {
+      throw new Error('Indica la moneda y el periodo del monto')
+    }
+    const currency = input.currency?.trim().toUpperCase() ?? existing?.currency ?? 'USD'
+    const period = input.period ?? existing?.period ?? 'month'
+    if (input.originalAmount === undefined && existing?.originalAmount != null
+      && (currency !== existing.currency || period !== existing.period)) {
+      throw new Error('Para cambiar la moneda o el periodo, indica también el monto')
+    }
     const keep = <K extends keyof OfferInput & keyof Offer>(key: K, fallback: Offer[K]): Offer[K] =>
       (input[key] !== undefined ? input[key] : existing ? existing[key] : fallback) as Offer[K]
     const values = {
       originalAmount: keep('originalAmount', null),
-      currency: input.currency.trim().toUpperCase(),
-      period: input.period,
+      currency,
+      period,
       benefits: keep('benefits', null),
       contractMode: keep('contractMode', null),
       deadline: keep('deadline', null),
