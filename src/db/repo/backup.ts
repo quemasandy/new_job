@@ -7,6 +7,7 @@ import { format } from 'date-fns'
 import { closeDb, getDb, resolveDbPath } from '../client'
 import type { DB } from '../client'
 import type { Settings } from '../schema'
+import { logActivity } from './activities'
 import { getSettings, updateSettings } from './settings'
 
 const DAILY = /^jas-\d{4}-\d{2}-\d{2}\.db$/
@@ -124,5 +125,11 @@ export async function restoreBackup(
   } finally {
     getDb() // reopens (and migrates) whatever is in place: the restored file, or the untouched live one
   }
+  logActivity(getDb(), {
+    type: 'backup_restored',
+    author: 'me',
+    summary: `Datos restaurados desde ${file}; copia previa ${path.basename(safetyCopy)}`,
+    data: { file, safetyCopy: path.basename(safetyCopy) },
+  }, now)
   return { safetyCopy }
 }

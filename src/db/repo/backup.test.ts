@@ -4,7 +4,7 @@ import path from 'node:path'
 import Database from 'better-sqlite3'
 import { afterEach, beforeEach, describe, expect, it } from 'vitest'
 import { closeDb, getDb } from '../client'
-import { companies } from '../schema'
+import { activities, companies } from '../schema'
 import { createTestDb } from '../testing'
 import { backupDirFor, backupNow, isBackupDue, listBackups, restoreBackup } from './backup'
 import { getSettings, updateSettings } from './settings'
@@ -101,6 +101,18 @@ describe('restoreBackup', () => {
     const safety = new Database(safetyCopy, { readonly: true })
     expect(safety.prepare('select name from companies order by id').all()).toEqual([{ name: 'Antes SA' }, { name: 'Despues SA' }])
     safety.close()
+  })
+
+  it('logs the restore in the restored database', async () => {
+    process.env.JAS_DB_PATH = path.join(dir, 'live', 'jas.db')
+    const backups = path.join(dir, 'respaldos')
+    await backupNow(getDb(), backups, local(2026, 12, 8))
+    const now = new Date(2026, 11, 9, 8, 30, 15)
+    await restoreBackup(backups, 'jas-2026-12-08.db', { now })
+    expect(getDb().select().from(activities).all()).toEqual([expect.objectContaining({
+      type: 'backup_restored', author: 'me', at: now, opportunityId: null,
+      summary: 'Datos restaurados desde jas-2026-12-08.db; copia previa jas-antes-de-restaurar-20261209-083015.db',
+    })])
   })
 
   it('rejects path traversal, odd names, missing files and non-SQLite files', async () => {

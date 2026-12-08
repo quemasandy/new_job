@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest'
 import { and, eq, isNull } from 'drizzle-orm'
-import { blockers, opportunities, tasks } from '../schema'
+import { activities, blockers, opportunities, tasks } from '../schema'
 import { createTestDb, createTestLead, noSalaryFacts } from '../testing'
 import { recordApplication } from './applications'
 import { closeOpportunity, moveStage, recomputeUsdAmounts, updateFacts } from './opportunities'
@@ -72,5 +72,30 @@ describe('recomputeUsdAmounts', () => {
     const after = db.select().from(opportunities).where(eq(opportunities.id, lead.id)).get()!
     expect(after).toMatchObject({ salaryUsdMonth: 2000, stage: 'preparing', status: 'active' })
     expect(openBlockers(db, lead.id).map((b) => b.kind)).toContain('approval')
+  })
+
+  it('logs one entry on every lead whose USD/month changed, naming Ajustes and the new amount', () => {
+    const db = createTestDb()
+    const eur = createTestLead(db, { title: 'EUR' })
+    updateFacts(db, eur.id, { ...noSalaryFacts(), salaryMin: 3000, salaryCurrency: 'EUR', salaryPeriod: 'month', salaryType: 'published' })
+    const closed = createTestLead(db, { title: 'Cerrada' })
+    updateFacts(db, closed.id, { ...noSalaryFacts(), salaryMin: 2000, salaryCurrency: 'EUR', salaryPeriod: 'month', salaryType: 'published' })
+    closeOpportunity(db, closed.id, 'paused')
+    const usd = createTestLead(db, { title: 'USD' })
+    updateFacts(db, usd.id, { ...noSalaryFacts(), salaryMin: 4000, salaryCurrency: 'USD', salaryPeriod: 'month', salaryType: 'published' })
+
+    updateSettings(db, { fxRates: { EUR: 1.1 } })
+    recomputeUsdAmounts(db, { author: 'me' })
+    const entries = (id: number) => db.select().from(activities)
+      .where(and(eq(activities.opportunityId, id), eq(activities.type, 'usd_recomputed'))).all()
+    expect(entries(eur.id)).toEqual([expect.objectContaining({
+      summary: 'USD/mes recalculado por un cambio en Ajustes: 3.300', data: { from: null, to: 3300 },
+    })])
+    expect(entries(closed.id).map((a) => a.summary)).toEqual(['USD/mes recalculado por un cambio en Ajustes: 2.200'])
+    expect(entries(usd.id)).toEqual([])
+
+    updateSettings(db, { fxRates: {} })
+    recomputeUsdAmounts(db)
+    expect(entries(eur.id).map((a) => a.summary).at(-1)).toBe('USD/mes recalculado por un cambio en Ajustes: sin dato')
   })
 })

@@ -382,14 +382,34 @@ function applyQualification(
 
 export type Reevaluation = { changed: number; wouldDiscard: number }
 
-/** Requalifies the given leads as a re-evaluation (never closing one) and returns the counts. */
-function requalifyAll(db: DB, ids: number[], author: ActivityAuthor, now: Date): Reevaluation {
+/** Why a re-evaluation ran, as logged on each lead it changed. */
+type ReevaluationCause = { summary: string; data: Record<string, unknown> }
+
+/**
+ * Requalifies the given leads as a re-evaluation (never closing one) and returns the counts. With a
+ * cause, each lead whose qualification or open blockers changed gets one `reevaluated` entry naming it.
+ */
+function requalifyAll(db: DB, ids: number[], author: ActivityAuthor, now: Date, cause?: ReevaluationCause): Reevaluation {
   let changed = 0
   let wouldDiscard = 0
   for (const id of ids) {
+    const before = openBlockersOf(db, id)
     const r = runRequalify(db, id, { author, fromReevaluation: true }, now)
     if (r.changed) changed++
     if (r.qualification.kind === 'discard') wouldDiscard++
+    if (!cause) continue
+    const after = openBlockersOf(db, id)
+    const opened = after.filter((b) => !before.some((x) => x.id === b.id)).map((b) => b.description)
+    const retired = before.filter((b) => !after.some((x) => x.id === b.id)).map((b) => b.description)
+    if (r.changed || opened.length > 0 || retired.length > 0) {
+      logActivity(db, {
+        ...leadRefs(loadOpportunity(db, id)),
+        type: 'reevaluated',
+        author,
+        summary: cause.summary,
+        data: { ...cause.data, qualificationChanged: r.changed, blockersOpened: opened, blockersRetired: retired },
+      }, now)
+    }
   }
   return { changed, wouldDiscard }
 }
@@ -415,11 +435,13 @@ export function reevaluateStrategy(
 ): Reevaluation {
   const author = opts.author ?? 'me'
   return atomically(db, () => {
-    const ids = reevaluableIds(db, eq(opportunities.strategyId, strategyId))
-    const { changed, wouldDiscard } = requalifyAll(db, ids, author, now)
-
     const name = db.select({ name: strategies.name }).from(strategies)
       .where(eq(strategies.id, strategyId)).get()?.name ?? String(strategyId)
+    const ids = reevaluableIds(db, eq(opportunities.strategyId, strategyId))
+    const { changed, wouldDiscard } = requalifyAll(db, ids, author, now, {
+      summary: `Reevaluada por un cambio en la estrategia «${name}»`, data: { strategyId },
+    })
+
     logActivity(db, {
       type: 'strategy_reevaluated',
       author,
@@ -442,11 +464,13 @@ export function reevaluateCompany(
 ): Reevaluation {
   const author = opts.author ?? 'me'
   return atomically(db, () => {
-    const ids = reevaluableIds(db, eq(opportunities.companyId, companyId))
-    const { changed, wouldDiscard } = requalifyAll(db, ids, author, now)
-
     const name = db.select({ name: companies.name }).from(companies)
       .where(eq(companies.id, companyId)).get()?.name ?? String(companyId)
+    const ids = reevaluableIds(db, eq(opportunities.companyId, companyId))
+    const { changed, wouldDiscard } = requalifyAll(db, ids, author, now, {
+      summary: `Reevaluada por un cambio en la empresa «${name}»`, data: { companyId },
+    })
+
     logActivity(db, {
       companyId,
       type: 'company_reevaluated',
@@ -460,10 +484,13 @@ export function reevaluateCompany(
 
 export type UsdRecompute = { updated: number; wouldDiscard: number }
 
+const WHOLE_ES = new Intl.NumberFormat('es', { useGrouping: 'always', maximumFractionDigits: 0 })
+
 /**
  * Recomputes the USD/month of every lead with currency and period, and of every offer with an
  * amount, with the current exchange rates and hours per month. Every active lead whose amount
  * changed is requalified as a re-evaluation with its stage's outcome mode (never closing one).
+ * Every lead whose amount changed gets one `usd_recomputed` entry with the new amount.
  */
 export function recomputeUsdAmounts(db: DB, opts: AuthorOpts = {}, now = new Date()): UsdRecompute {
   const author = opts.author ?? 'me'
@@ -476,6 +503,13 @@ export function recomputeUsdAmounts(db: DB, opts: AuthorOpts = {}, now = new Dat
       const usd = usdMonthOf(settings, opp)
       if (usd === opp.salaryUsdMonth) continue
       db.update(opportunities).set({ salaryUsdMonth: usd, updatedAt: now }).where(eq(opportunities.id, opp.id)).run()
+      logActivity(db, {
+        ...leadRefs(opp),
+        type: 'usd_recomputed',
+        author,
+        summary: `USD/mes recalculado por un cambio en Ajustes: ${usd === null ? 'sin dato' : WHOLE_ES.format(usd)}`,
+        data: { from: opp.salaryUsdMonth, to: usd },
+      }, now)
       changedLeads.push(opp.id)
       updated++
     }

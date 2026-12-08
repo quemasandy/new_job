@@ -333,6 +333,46 @@ describe('reevaluateCompany', () => {
   })
 })
 
+describe('lead-visible activity of a re-evaluation', () => {
+  const causeEntries = (db: DB, id: number) => activitiesOf(db, id, 'reevaluated')
+
+  it('reevaluateStrategy logs one entry on each lead it changed, naming the strategy', () => {
+    const { db, general } = setup()
+    const opp = create(db, { title: 'Afectada' })
+    updateFacts(db, opp.id, goodFacts(), {}, NOW)
+    const rich = create(db, { title: 'Rica' })
+    updateFacts(db, rich.id, { ...goodFacts(), salaryMin: 6000 }, {}, NOW)
+    addRule(db, general.id, discardRule('salary_usd_month', 'lt', 5000))
+
+    reevaluateStrategy(db, general.id, { author: 'agent' }, LATER)
+    expect(causeEntries(db, opp.id)).toEqual([expect.objectContaining({
+      opportunityId: opp.id, companyId: opp.companyId, author: 'agent', at: LATER,
+      summary: 'Reevaluada por un cambio en la estrategia «Búsqueda general»',
+      data: expect.objectContaining({ strategyId: general.id, qualificationChanged: true }),
+    })])
+    expect(causeEntries(db, rich.id)).toEqual([])
+    // Nothing changed the second time: no new entry.
+    reevaluateStrategy(db, general.id, {}, addDays(LATER, 1))
+    expect(causeEntries(db, opp.id)).toHaveLength(1)
+  })
+
+  it('reevaluateCompany logs one entry on each lead it changed, naming the company', () => {
+    const { db, general } = setup()
+    const company = findOrCreateCompany(db, 'Nimbus Labs', { reputationRating: 4.5 })
+    addRule(db, general.id, {
+      conditions: [{ field: 'reputation_rating', operator: 'lt', value: 3 }], effect: 'discard', enabled: true, onMissing: 'skip',
+    })
+    const opp = create(db)
+    updateFacts(db, opp.id, goodFacts(), {}, NOW)
+    updateCompany(db, company.id, { reputationRating: 2.5 })
+    reevaluateCompany(db, company.id, {}, LATER)
+    expect(causeEntries(db, opp.id)).toEqual([expect.objectContaining({
+      opportunityId: opp.id, summary: 'Reevaluada por un cambio en la empresa «Nimbus Labs»',
+      data: expect.objectContaining({ companyId: company.id, blockersOpened: [expect.stringContaining('la descartaría')] }),
+    })])
+  })
+})
+
 describe('setScores', () => {
   it('stores sub-scores, adds rule points to the score and discards below the threshold', () => {
     const { db, general } = setup()
