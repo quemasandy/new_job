@@ -9,7 +9,7 @@ function TopReasons({ reasons }: { reasons: DashboardView['whyStopped']['topDisc
   const max = Math.max(1, ...reasons.map((r) => r.count))
   return (
     <section aria-labelledby="ws-rules" className="flex flex-col gap-2">
-      <h3 id="ws-rules" className="font-medium">Reglas que más descartan</h3>
+      <h3 id="ws-rules" className="font-medium">Motivos de descarte más frecuentes</h3>
       {reasons.length === 0 ? (
         <EmptyState>Aquí verás los motivos de descarte que más se repiten.</EmptyState>
       ) : (
