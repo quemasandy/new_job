@@ -1,4 +1,4 @@
-import { existsSync } from 'node:fs'
+import { existsSync, renameSync, rmSync } from 'node:fs'
 import fs from 'node:fs/promises'
 import os from 'node:os'
 import path from 'node:path'
@@ -78,10 +78,15 @@ function assertValidBackup(file: string): void {
   if (!ok) throw new Error(INVALID_BACKUP)
 }
 
+const removeSidecars = (file: string) => Promise.all(['-wal', '-shm'].map((x) => fs.rm(file + x, { force: true })))
+
 /**
- * Replaces the live database with a backup of the folder. The current data is first copied to
- * `jas-antes-de-restaurar-<YYYYMMDD-HHmmss>.db` in the same folder (never pruned). Migrations run on
- * reopening, so an older backup is upgraded.
+ * Replaces the live database with a backup of the folder. Order: the current data is first copied
+ * to `jas-antes-de-restaurar-<YYYYMMDD-HHmmss>.db` in the same folder (never pruned); the backup is
+ * copied next to the live file and validated there; only then, in one synchronous step with no
+ * await (so nothing can reopen the database halfway), the handle is closed, the file renamed over
+ * the live one and reopened. Any failure before the rename leaves the live database untouched.
+ * Migrations run on reopening, so an older backup is upgraded.
  */
 export async function restoreBackup(
   dir: string,
@@ -91,21 +96,33 @@ export async function restoreBackup(
   if (!RESTORABLE.test(file)) throw new Error(INVALID_BACKUP)
   const source = path.join(dir, file)
   if (!(await fs.stat(source).then((s) => s.isFile(), () => false))) throw new Error(INVALID_BACKUP)
-  try {
-    assertValidBackup(source)
-  } catch {
-    throw new Error(INVALID_BACKUP)
-  }
 
   const safetyCopy = path.join(dir, `jas-antes-de-restaurar-${format(now, 'yyyyMMdd-HHmmss')}.db`)
-  await getDb().$client.backup(safetyCopy)
+  const staged = `${dbPath}.restoring`
+  try {
+    await getDb().$client.backup(safetyCopy)
+    await fs.copyFile(source, staged)
+    try {
+      assertValidBackup(staged)
+    } catch {
+      throw new Error(INVALID_BACKUP)
+    } finally {
+      await removeSidecars(staged)
+    }
+  } catch (e) {
+    await fs.rm(staged, { force: true })
+    await removeSidecars(staged)
+    await fs.rm(safetyCopy, { force: true }) // a failed restore leaves nothing behind
+    throw e instanceof Error && e.message === INVALID_BACKUP ? e : new Error('No se pudo restaurar el respaldo; tus datos siguen intactos')
+  }
 
+  // Critical section: synchronous on purpose.
   closeDb()
   try {
-    for (const suffix of ['', '-wal', '-shm']) await fs.rm(dbPath + suffix, { force: true })
-    await fs.copyFile(source, dbPath)
+    for (const suffix of ['-wal', '-shm']) rmSync(dbPath + suffix, { force: true })
+    renameSync(staged, dbPath)
   } finally {
-    getDb() // reopens (and migrates) whatever is in place
+    getDb() // reopens (and migrates) whatever is in place: the restored file, or the untouched live one
   }
   return { safetyCopy }
 }

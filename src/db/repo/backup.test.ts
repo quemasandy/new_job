@@ -116,4 +116,34 @@ describe('restoreBackup', () => {
     await expect(restoreBackup(backups, 'jas-basura.db')).rejects.toThrow(invalid)
     expect(fs.readdirSync(backups)).toEqual(['jas-basura.db'])
   })
+
+  it('a corrupted backup leaves the live database intact and usable, with no leftovers', async () => {
+    const dbPath = path.join(dir, 'live', 'jas.db')
+    process.env.JAS_DB_PATH = dbPath
+    const backups = path.join(dir, 'respaldos')
+    const db = getDb()
+    db.insert(companies).values({ name: 'Viva SA', nameKey: 'viva sa' }).run()
+    await backupNow(db, backups, local(2026, 12, 8))
+    const good = fs.readFileSync(path.join(backups, 'jas-2026-12-08.db'))
+    fs.writeFileSync(path.join(backups, 'jas-2026-12-09.db'), good.subarray(0, 4096)) // truncated
+    await expect(restoreBackup(backups, 'jas-2026-12-09.db')).rejects.toThrow('Ese archivo no es un respaldo válido')
+    expect(getDb()).toBe(db)
+    expect(getDb().select().from(companies).all().map((c) => c.name)).toEqual(['Viva SA'])
+    expect(fs.readdirSync(path.join(dir, 'live')).filter((f) => f.endsWith('.restoring'))).toEqual([])
+    expect(fs.readdirSync(backups).sort()).toEqual(['jas-2026-12-08.db', 'jas-2026-12-09.db'])
+  })
+
+  it('leaves no -wal/-shm in the backup folder, and a handle obtained afterwards sees the restored data', async () => {
+    const dbPath = path.join(dir, 'live', 'jas.db')
+    process.env.JAS_DB_PATH = dbPath
+    const backups = path.join(dir, 'respaldos')
+    const db = getDb()
+    db.insert(companies).values({ name: 'Antes SA', nameKey: 'antes sa' }).run()
+    await backupNow(db, backups, local(2026, 12, 8))
+    db.insert(companies).values({ name: 'Despues SA', nameKey: 'despues sa' }).run()
+    await restoreBackup(backups, 'jas-2026-12-08.db', { now: new Date(2026, 11, 9, 8, 30, 15) })
+    expect(fs.readdirSync(backups).filter((f) => /-(wal|shm)$/.test(f))).toEqual([])
+    expect(fs.readdirSync(path.join(dir, 'live')).filter((f) => f.endsWith('.restoring'))).toEqual([])
+    expect(getDb().select().from(companies).all().map((c) => c.name)).toEqual(['Antes SA'])
+  })
 })
