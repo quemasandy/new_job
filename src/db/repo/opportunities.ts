@@ -308,8 +308,17 @@ function confirmBlockers(result: RuleResult, score: number | null, threshold: nu
   return [...rules, { kind: 'approval', ruleId: THRESHOLD, description: `El puntaje la descartaría (${reason}) — confirma` }]
 }
 
-/** Resolves open rule blockers that no longer apply and opens the missing ones; manual ones are untouched. */
-function syncRuleBlockers(db: DB, opportunityId: number, desired: DesiredBlocker[], now: Date): void {
+/**
+ * Resolves open rule blockers that no longer apply and, unless `create` is false, opens the missing
+ * ones; manual ones are untouched.
+ */
+function syncRuleBlockers(
+  db: DB,
+  opportunityId: number,
+  desired: DesiredBlocker[],
+  now: Date,
+  { create = true }: { create?: boolean } = {},
+): void {
   const existing = openBlockersOf(db, opportunityId).filter((b) => b.kind !== 'manual' && b.ruleId !== null)
   const same = (b: Blocker, d: DesiredBlocker) =>
     b.kind === d.kind && (d.kind === 'missing_data' ? b.description === d.description : b.ruleId === d.ruleId)
@@ -319,7 +328,7 @@ function syncRuleBlockers(db: DB, opportunityId: number, desired: DesiredBlocker
     db.update(blockers).set({ resolvedAt: now, resolutionNote: 'Ya no aplica', updatedAt: now })
       .where(inArray(blockers.id, stale)).run()
   }
-  const missing = desired.filter((d) => !existing.some((b) => same(b, d)))
+  const missing = create ? desired.filter((d) => !existing.some((b) => same(b, d))) : []
   if (missing.length > 0) {
     db.insert(blockers).values(missing.map((d) => ({
       opportunityId,
@@ -345,7 +354,9 @@ function applyQualification(
 ): void {
   const mode = ruleOutcomeMode(opp.stage)
   if (mode === 'record') {
-    // Already applied: the evaluation is only stored; keep "Resolver bloqueos" in step with what is open.
+    // Already applied: nothing new is raised, but rule blockers the evaluation no longer produces
+    // (a filled "Falta dato", a confirmation whose rule stopped firing) are retired.
+    syncRuleBlockers(db, opp.id, [...result.blockers, ...culprits], now, { create: false })
     syncBlockerTasks(db, opp.id, now)
     return
   }
@@ -363,7 +374,7 @@ function applyQualification(
   }
   syncRuleBlockers(db, opp.id, desired, now)
 
-  // Done before the move, which would otherwise cancel them.
+  // Done before the move, so the tasks it leaves are already in step.
   if (openBlockersOf(db, opp.id).length === 0) completeResolveTasks(db, opp.id, now)
   if (q.kind === 'ready' && opp.stage === 'discovered') moveStage(db, opp.id, 'qualified', { author }, now)
   syncBlockerTasks(db, opp.id, now)
@@ -451,8 +462,8 @@ export type UsdRecompute = { updated: number; wouldDiscard: number }
 
 /**
  * Recomputes the USD/month of every lead with currency and period, and of every offer with an
- * amount, with the current exchange rates and hours per month. The active leads in Descubierta or
- * Calificada whose amount changed are requalified as a re-evaluation (never closing one).
+ * amount, with the current exchange rates and hours per month. Every active lead whose amount
+ * changed is requalified as a re-evaluation with its stage's outcome mode (never closing one).
  */
 export function recomputeUsdAmounts(db: DB, opts: AuthorOpts = {}, now = new Date()): UsdRecompute {
   const author = opts.author ?? 'me'
@@ -480,7 +491,9 @@ export function recomputeUsdAmounts(db: DB, opts: AuthorOpts = {}, now = new Dat
       updated++
     }
 
-    const ids = changedLeads.length > 0 ? reevaluableIds(db, inArray(opportunities.id, changedLeads)) : []
+    const ids = changedLeads.length === 0 ? [] : db.select({ id: opportunities.id }).from(opportunities)
+      .where(and(inArray(opportunities.id, changedLeads), eq(opportunities.status, 'active')))
+      .orderBy(asc(opportunities.id)).all().map((r) => r.id)
     const { wouldDiscard } = requalifyAll(db, ids, author, now)
     logActivity(db, {
       type: 'usd_recomputed',
@@ -500,7 +513,10 @@ export type MoveStageOptions = AuthorOpts & {
   task?: TaskDraft | null
 }
 
-/** Moves an active lead (backwards too), replacing its default tasks; Contratado ⇒ won, without task. */
+/**
+ * Moves an active lead (backwards too), replacing its default tasks; Contratado ⇒ won, without task.
+ * "Resolver bloqueos" stays while blockers are open (syncBlockerTasks runs last).
+ */
 export function moveStage(
   db: DB,
   id: number,
@@ -522,7 +538,8 @@ export function moveStage(
       throw new Error('Define la siguiente tarea')
     }
 
-    setTaskStatus(db, open.filter((t) => t.kind !== 'other').map((t) => t.id), 'cancelled', now)
+    const replaced = open.filter((t) => t.kind !== 'other' && (hired || t.kind !== 'resolve_blockers'))
+    setTaskStatus(db, replaced.map((t) => t.id), 'cancelled', now)
     const moved = db.update(opportunities).set({
       stage: to,
       substate: opts.substate ?? allowed.at(0) ?? null,
@@ -540,6 +557,7 @@ export function moveStage(
     if (!hired) {
       const draft = opts.task === undefined ? stageTask(getSettings(db), to, now) : opts.task
       if (draft) insertTask(db, id, draft, now)
+      syncBlockerTasks(db, id, now)
     }
     return moved
   })
