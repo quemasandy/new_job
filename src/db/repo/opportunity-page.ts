@@ -1,8 +1,9 @@
 import { and, asc, eq, notInArray } from 'drizzle-orm'
 import { computeStageDefaults, type StageDefaults } from '../../lib/stage-defaults'
 import type { DB } from '../client'
-import { contacts, cvVersions } from '../schema'
+import { contacts } from '../schema'
 import type { Contact } from '../schema'
+import { listCvVersions } from './profile-extras'
 import { getOpportunityDetail, type OpportunityDetail } from './opportunity-views'
 import { getSettings } from './settings'
 
@@ -23,7 +24,7 @@ export function loadOpportunityPage(db: DB, id: number, now = new Date()): Oppor
   const detail = getOpportunityDetail(db, id)
   if (!detail) return null
   const settings = getSettings(db)
-  const versions = db.select().from(cvVersions).orderBy(asc(cvVersions.label), asc(cvVersions.id)).all()
+  const versions = listCvVersions(db)
   const linked = detail.contacts.map((c) => c.id)
   const currency = detail.opportunity.salaryCurrency
   const currencies = ['USD', ...Object.keys(settings.fxRates).filter((c) => c !== 'USD')]

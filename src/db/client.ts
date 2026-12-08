@@ -7,7 +7,7 @@ import { migrate } from 'drizzle-orm/better-sqlite3/migrator'
 import * as schema from './schema'
 import { ensureDefaultStrategies } from './repo/strategies'
 
-export type DB = BetterSQLite3Database<typeof schema>
+export type DB = BetterSQLite3Database<typeof schema> & { $client: Database.Database }
 
 type Handle = { db: DB; sqlite: Database.Database }
 
@@ -19,9 +19,14 @@ export function initDb(db: DB): void {
   ensureDefaultStrategies(db)
 }
 
+/** Where the database lives: `JAS_DB_PATH`, else `data/jas.db` under the working directory. */
+export function resolveDbPath(): string {
+  return process.env.JAS_DB_PATH ?? path.join(process.cwd(), 'data', 'jas.db')
+}
+
 export function getDb(): DB {
   if (!globalForDb.__jasDb) {
-    const file = process.env.JAS_DB_PATH ?? path.join(process.cwd(), 'data', 'jas.db')
+    const file = resolveDbPath()
     fs.mkdirSync(path.dirname(file), { recursive: true })
     const sqlite = new Database(file)
     sqlite.pragma('journal_mode = WAL')

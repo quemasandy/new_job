@@ -1,5 +1,6 @@
 import { and, asc, eq, inArray, or, type SQL } from 'drizzle-orm'
 import { opportunityKey } from '../../domain/key'
+import { toUsdMonth } from '../../domain/money'
 import {
   CLOSE_REASON_LABELS, STAGE_LABELS, SUBSTATES, SUBSTATE_LABELS,
   type CloseReason, type OpportunityKind, type Stage, type Substate, type TaskDraft,
@@ -9,7 +10,7 @@ import { ruleOutcomeMode } from '../../domain/rule-scope'
 import type { RuleBlocker, RuleResult } from '../../domain/rules'
 import { normalizeUrl } from '../../domain/url'
 import type { DB } from '../client'
-import { blockers, companies, opportunities, strategies } from '../schema'
+import { blockers, companies, offers, opportunities, strategies } from '../schema'
 import type { Blocker, NewOpportunity, Opportunity } from '../schema'
 import { leadRefs, logActivity, type ActivityAuthor, type AuthorOpts } from './activities'
 import { findOrCreateCompany } from './companies'
@@ -443,6 +444,51 @@ export function reevaluateCompany(
       data: { companyId, evaluated: ids.length, changed, wouldDiscard },
     }, now)
     return { changed, wouldDiscard }
+  })
+}
+
+export type UsdRecompute = { updated: number; wouldDiscard: number }
+
+/**
+ * Recomputes the USD/month of every lead with currency and period, and of every offer with an
+ * amount, with the current exchange rates and hours per month. The active leads in Descubierta or
+ * Calificada whose amount changed are requalified as a re-evaluation (never closing one).
+ */
+export function recomputeUsdAmounts(db: DB, opts: AuthorOpts = {}, now = new Date()): UsdRecompute {
+  const author = opts.author ?? 'me'
+  return atomically(db, () => {
+    const settings = getSettings(db)
+    const changedLeads: number[] = []
+    let updated = 0
+    for (const opp of db.select().from(opportunities).orderBy(asc(opportunities.id)).all()) {
+      if (!opp.salaryCurrency || !opp.salaryPeriod) continue
+      const usd = usdMonthOf(settings, opp)
+      if (usd === opp.salaryUsdMonth) continue
+      db.update(opportunities).set({ salaryUsdMonth: usd, updatedAt: now }).where(eq(opportunities.id, opp.id)).run()
+      changedLeads.push(opp.id)
+      updated++
+    }
+    for (const offer of db.select().from(offers).orderBy(asc(offers.id)).all()) {
+      if (offer.originalAmount === null) continue
+      const usd = toUsdMonth(
+        { min: offer.originalAmount, max: null, currency: offer.currency, period: offer.period },
+        settings.fxRates,
+        settings.hoursPerMonth,
+      )
+      if (usd === offer.salaryUsdMonth) continue
+      db.update(offers).set({ salaryUsdMonth: usd, updatedAt: now }).where(eq(offers.id, offer.id)).run()
+      updated++
+    }
+
+    const ids = changedLeads.length > 0 ? reevaluableIds(db, inArray(opportunities.id, changedLeads)) : []
+    const { wouldDiscard } = requalifyAll(db, ids, author, now)
+    logActivity(db, {
+      type: 'usd_recomputed',
+      author,
+      summary: `Montos en USD/mes recalculados: ${updated} ${updated === 1 ? 'cambio' : 'cambios'}, ${ids.length} oportunidades reevaluadas, ${wouldDiscard} por confirmar descarte`,
+      data: { updated, reevaluated: ids.length, wouldDiscard },
+    }, now)
+    return { updated, wouldDiscard }
   })
 }
 
