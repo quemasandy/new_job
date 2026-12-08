@@ -625,10 +625,11 @@ export function setSubstate(
   })
 }
 
+/** Feedback and hypotheses: undefined keeps the stored text, null clears it. */
 export type CloseOptions = AuthorOpts & {
-  note?: string
-  companyFeedback?: string
-  ourHypotheses?: string
+  note?: string | null
+  companyFeedback?: string | null
+  ourHypotheses?: string | null
   doNotReapply?: boolean
   reactivateAt?: Date | null
 }
@@ -648,8 +649,8 @@ export function closeOpportunity(
       status: 'closed',
       closeReason: reason,
       closeNote: opts.note ?? null,
-      companyFeedback: opts.companyFeedback ?? opp.companyFeedback,
-      ourHypotheses: opts.ourHypotheses ?? opp.ourHypotheses,
+      companyFeedback: opts.companyFeedback !== undefined ? opts.companyFeedback : opp.companyFeedback,
+      ourHypotheses: opts.ourHypotheses !== undefined ? opts.ourHypotheses : opp.ourHypotheses,
       doNotReapply: opts.doNotReapply ?? opp.doNotReapply,
       reactivateAt: opts.reactivateAt ?? null,
       closedAt: now,

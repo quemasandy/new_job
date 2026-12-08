@@ -6,6 +6,7 @@ import { getDb } from '@/db/client'
 import { resolveBlocker } from '@/db/repo/blockers'
 import { closeOpportunity, createOpportunity, moveStage, reactivateOpportunity } from '@/db/repo/opportunities'
 import { ASSIGNEES, CLOSE_REASONS, STAGES, SUBSTATES, TASK_KINDS, type Stage, type Substate } from '@/domain/pipeline'
+import { closeSchema, type CloseInput } from './close-schema'
 import { failure, localDateTime, type ActionError } from './local-date'
 
 const createSchema = z.object({
@@ -100,28 +101,6 @@ export async function moveStageAction(
     return failure(e)
   }
 }
-
-const optionalText = z.string().trim().optional().transform((v) => v || undefined)
-
-const closeSchema = z.object({
-  note: optionalText,
-  companyFeedback: optionalText,
-  ourHypotheses: optionalText,
-  doNotReapply: z.boolean().optional(),
-  reactivateAt: z.string().regex(/^\d{4}-\d{2}-\d{2}$/, 'Fecha inválida').optional().or(z.literal('').transform(() => undefined))
-    .transform((v, ctx) => {
-      if (!v) return undefined
-      const [y, m, d] = v.split('-').map(Number)
-      const date = new Date(y, m - 1, d, 9, 0)
-      if (date.getMonth() !== m - 1 || date.getDate() !== d) {
-        ctx.addIssue({ code: 'custom', message: 'Fecha inválida' })
-        return z.NEVER
-      }
-      return date
-    }),
-})
-
-export type CloseInput = z.input<typeof closeSchema>
 
 export async function closeOpportunityAction(
   id: number,

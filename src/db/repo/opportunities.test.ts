@@ -335,6 +335,20 @@ describe('reevaluateCompany', () => {
   })
 })
 
+describe('closeOpportunity feedback fields', () => {
+  it('null clears the stored feedback and hypotheses; leaving them out keeps them', () => {
+    const { db } = setup()
+    const opp = create(db)
+    closeOpportunity(db, opp.id, 'rejected', { companyFeedback: 'Buscan más experiencia', ourHypotheses: 'CV corto' }, NOW)
+    reactivateOpportunity(db, opp.id, {}, NOW)
+    closeOpportunity(db, opp.id, 'rejected', { note: 'Otra vez' }, NOW)
+    expect(get(db, opp.id)).toMatchObject({ companyFeedback: 'Buscan más experiencia', ourHypotheses: 'CV corto', closeNote: 'Otra vez' })
+    reactivateOpportunity(db, opp.id, {}, LATER)
+    closeOpportunity(db, opp.id, 'rejected', { note: null, companyFeedback: null, ourHypotheses: null }, LATER)
+    expect(get(db, opp.id)).toMatchObject({ companyFeedback: null, ourHypotheses: null, closeNote: null })
+  })
+})
+
 describe('"Por validar" only on active leads', () => {
   it('a won or closed lead with blockers left open is not flagged nor listed as "Por validar"', () => {
     const { db } = setup()
