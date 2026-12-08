@@ -14,7 +14,7 @@ import { WhyStopped } from '@/components/dashboard/why-stopped'
 import { getDb } from '@/db/client'
 import { loadDashboardData } from '@/db/repo/dashboard'
 import { listStrategies } from '@/db/repo/strategies'
-import { parseDashboardParams } from '@/lib/dashboard-params'
+import { parseDashboardParams, PERIOD_LABELS, type Period } from '@/lib/dashboard-params'
 import { buildDashboardView, type DashboardView } from '@/lib/dashboard-view'
 
 type SearchParams = Promise<Record<string, string | string[] | undefined>>
@@ -28,11 +28,11 @@ function Section({ title, children }: { title: string; children: ReactNode }) {
   )
 }
 
-function Funnel({ funnel }: { funnel: DashboardView['funnel'] }) {
+function Funnel({ funnel, period }: { funnel: DashboardView['funnel']; period: Period }) {
   const { simulator } = funnel
   return (
     <div className="flex flex-col gap-6">
-      <Section title="Esta semana"><Weekly week={funnel.week} /></Section>
+      <Section title="Esta semana"><Weekly week={funnel.week} cohortLabel={period === 'todo' ? undefined : `del período: ${PERIOD_LABELS[period]}`} /></Section>
       <Section title="Embudo"><FunnelBars steps={funnel.steps} /></Section>
       <Section title="Tasas clave"><KeyRates rates={funnel.keyRates} /></Section>
       <Section title="Diagnóstico"><Diagnosis diagnosis={funnel.diagnosis} /></Section>
@@ -63,7 +63,7 @@ async function DashboardData({ searchParams }: { searchParams: SearchParams }) {
     <div className="flex flex-col gap-5">
       <Filters params={params} strategies={strategies} />
       {params.view === 'recorrido' ? <JourneyTable rows={view.journey.rows} /> : null}
-      {params.view === 'embudo' ? <Funnel funnel={view.funnel} /> : null}
+      {params.view === 'embudo' ? <Funnel funnel={view.funnel} period={params.period} /> : null}
       {params.view === 'que-funciona' ? <WhatWorks works={view.works} params={params} /> : null}
       {params.view === 'por-que' ? <WhyStopped data={view.whyStopped} /> : null}
     </div>

@@ -76,12 +76,14 @@ export function loadDashboardData(db: DB, filter: DashboardFilter = {}, now = ne
   const discoveredLast14d = countLastNDays(rows.map((r) => r.opp.createdAt), now, 14)
   const included = filter.from ? rows.filter((r) => r.opp.createdAt >= filter.from!) : rows
   const ids = new Set(included.map((r) => r.opp.id))
+  // Weekly activity is not a discovery cohort: it follows the strategy filter only.
+  const strategyIds = new Set(rows.map((r) => r.opp.id))
 
   const eventsByLead = new Map<number, StageEvent[]>()
   const stageChanges = db.select({ opportunityId: activities.opportunityId, at: activities.at, data: activities.data })
     .from(activities).where(eq(activities.type, 'stage_change')).orderBy(activities.at, activities.id).all()
   for (const a of stageChanges) {
-    if (a.opportunityId === null || !ids.has(a.opportunityId)) continue
+    if (a.opportunityId === null || !strategyIds.has(a.opportunityId)) continue
     const list = eventsByLead.get(a.opportunityId) ?? []
     list.push({ at: a.at, to: (a.data as { to: Stage }).to })
     eventsByLead.set(a.opportunityId, list)
@@ -115,8 +117,9 @@ export function loadDashboardData(db: DB, filter: DashboardFilter = {}, now = ne
     .orderBy(applications.sentAt, applications.id)
     .all()
   for (const a of applicationRows) {
-    if (!ids.has(a.opportunityId)) continue
+    if (!strategyIds.has(a.opportunityId)) continue
     applicationDates.push(a.sentAt)
+    if (!ids.has(a.opportunityId)) continue
     applicationList.push({ channel: a.channel, respondedAt: a.respondedAt })
     if (!firstApplication.has(a.opportunityId)) firstApplication.set(a.opportunityId, a)
   }
@@ -126,12 +129,18 @@ export function loadDashboardData(db: DB, filter: DashboardFilter = {}, now = ne
     .filter((o) => ids.has(o.opportunityId) && o.salary !== null)
     .map((o) => o.salary as number)
 
+  const interviewDates: Date[] = []
+  for (const events of eventsByLead.values()) {
+    for (const e of events) {
+      if (e.to === 'screening' || e.to === 'interviewing') interviewDates.push(e.at)
+    }
+  }
+
   const funnelLeads: FunnelLead[] = []
   const journeys: DashboardJourney[] = []
   const appliedLeads: AppliedLead[] = []
   const discardReasons: string[] = []
   const closed: { reason: CloseReason; maxStage: Stage }[] = []
-  const interviewDates: Date[] = []
   const feedback: DashboardFeedback[] = []
   const text = (v: string | null) => (v !== null && v.trim() !== '' ? v : null)
 
@@ -150,9 +159,6 @@ export function loadDashboardData(db: DB, filter: DashboardFilter = {}, now = ne
       openBlockers: opp.status === 'active' ? (openBlockers.get(opp.id) ?? 0) : 0,
       endedAt: opp.status === 'active' ? null : opp.closedAt,
     })
-    for (const e of events) {
-      if (e.to === 'screening' || e.to === 'interviewing') interviewDates.push(e.at)
-    }
     if (opp.status === 'closed' && opp.closeReason) {
       closed.push({ reason: opp.closeReason, maxStage })
       if (opp.closeReason === 'discarded' && opp.closeNote) discardReasons.push(opp.closeNote)

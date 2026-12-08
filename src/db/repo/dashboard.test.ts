@@ -223,4 +223,34 @@ describe('loadDashboardData', () => {
       expect(recentFeedback.map((f) => f.title)).not.toContain('L11')
     })
   })
+
+  describe('weekly activity ignores the discovery period', () => {
+    it('counts last-7-day applications and screening entries of leads discovered before `from`', () => {
+      const db = createTestDb()
+      const old = createTestLead(db, { title: 'Vieja', stage: 'preparing' }, ago(60))
+      recordApplication(db, old.id, { channel: 'ats', sentAt: ago(2) }, {}, ago(2))
+      moveStage(db, old.id, 'screening', {}, ago(1))
+
+      const data = loadDashboardData(db, { from: ago(30) }, NOW)
+      expect(data.funnelLeads).toEqual([])
+      expect(data.applications).toEqual([])
+      expect(data.applicationDates).toEqual([ago(2)])
+      expect(data.interviewDates).toEqual([ago(1)])
+    })
+
+    it('still filters those dates by strategy', () => {
+      const db = createTestDb()
+      const [general, other] = listStrategies(db)
+      const a = createTestLead(db, { title: 'A', strategyId: general.id, stage: 'preparing' }, ago(60))
+      const b = createTestLead(db, { title: 'B', strategyId: other.id, stage: 'preparing' }, ago(60))
+      recordApplication(db, a.id, { channel: 'ats', sentAt: ago(2) }, {}, ago(2))
+      recordApplication(db, b.id, { channel: 'ats', sentAt: ago(3) }, {}, ago(3))
+      moveStage(db, a.id, 'screening', {}, ago(1))
+      moveStage(db, b.id, 'interviewing', {}, ago(2))
+
+      const data = loadDashboardData(db, { strategyId: other.id, from: ago(30) }, NOW)
+      expect(data.applicationDates).toEqual([ago(3)])
+      expect(data.interviewDates).toEqual([ago(2)])
+    })
+  })
 })

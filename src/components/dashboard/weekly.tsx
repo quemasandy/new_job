@@ -2,16 +2,17 @@ import Link from 'next/link'
 import { formatPercent } from '@/lib/format'
 import type { DashboardView, WeekMetric } from '@/lib/dashboard-view'
 
-type Row = { label: string; metric: WeekMetric; format: (n: number | null) => string; targetLabel: string }
+type Row = { note?: string; label: string; metric: WeekMetric; format: (n: number | null) => string; targetLabel: string }
 
 const count = (n: number | null) => (n === null ? '—' : String(n))
 
-export function Weekly({ week }: { week: DashboardView['funnel']['week'] }) {
+/** `cohortLabel`: set when the period is not "todo"; the rate is then that of the period's leads, not of the week. */
+export function Weekly({ week, cohortLabel }: { week: DashboardView['funnel']['week']; cohortLabel?: string }) {
   const rows: Row[] = [
     { label: 'Postulaciones (7 días)', metric: week.applications, format: count, targetLabel: 'meta' },
     { label: 'Entrevistas (7 días)', metric: week.interviews, format: count, targetLabel: 'línea base' },
     {
-      label: 'Postulación → Screening', metric: week.appliedToScreening,
+      label: 'Postulación → Screening', note: cohortLabel, metric: week.appliedToScreening,
       format: (n) => formatPercent(n), targetLabel: 'línea base',
     },
   ]
@@ -24,6 +25,7 @@ export function Weekly({ week }: { week: DashboardView['funnel']['week'] }) {
           <li key={r.label} className="rounded-lg border border-line bg-surface px-4 py-3">
             <p className="text-[13px] text-ink-soft">{r.label}</p>
             <p className="mt-0.5 text-2xl font-semibold tabular-nums">{r.format(value)}</p>
+            {r.note ? <p className="text-[13px] text-ink-soft">{r.note}</p> : null}
             {target === null ? (
               <p className="mt-1 text-[13px] text-ink-soft">
                 Sin línea base — <Link href="/ajustes" className="text-accent-strong underline">defínela en Ajustes</Link>
