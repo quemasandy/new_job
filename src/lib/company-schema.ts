@@ -1,17 +1,8 @@
 import { z } from 'zod'
 import { parseDecimal } from './rule-schema'
+import { httpUrl as url } from './url-schema'
 
 const text = z.string().trim().optional().transform((v) => v || null)
-
-const url = (label: string) => z.string().trim().optional().transform((v, ctx) => {
-  if (!v) return null
-  try {
-    const u = new URL(v)
-    if (u.protocol === 'http:' || u.protocol === 'https:') return v
-  } catch { /* falls through */ }
-  ctx.addIssue({ code: 'custom', message: `${label} debe ser un enlace (https://…)` })
-  return z.NEVER
-})
 
 /** The company form: raw text in, a CompanyInput out (rating as a number with up to two decimals). */
 export const companyFormSchema = z.object({

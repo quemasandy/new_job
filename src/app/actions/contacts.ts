@@ -5,22 +5,11 @@ import { z } from 'zod'
 import { getDb } from '@/db/client'
 import { addContact, linkContact } from '@/db/repo/contacts'
 import { loadOpportunity } from '@/db/repo/opportunity-tasks'
+import { contactSchema } from '@/lib/contact-schema'
 import { failure, type ActionError } from './local-date'
 import { refreshLead } from './refresh'
 
 const idSchema = z.number().int().positive()
-const optionalText = z.string().trim().optional().transform((v) => v || null)
-
-const contactSchema = z.object({
-  name: z.string().trim().min(1, 'El contacto necesita un nombre'),
-  role: optionalText,
-  kind: z.enum(['recruiter', 'hiring_manager', 'employee', 'referral']),
-  sourceUrl: optionalText,
-  email: optionalText,
-  emailSourceUrl: optionalText,
-  notes: optionalText,
-})
-
 /** Creates a contact of the lead's company and links it to the lead, in one transaction. */
 export async function addContactAction(
   opportunityId: number,

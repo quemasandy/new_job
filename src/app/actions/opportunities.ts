@@ -6,18 +6,11 @@ import { getDb } from '@/db/client'
 import { resolveBlocker } from '@/db/repo/blockers'
 import { closeOpportunity, createOpportunity, moveStage, reactivateOpportunity } from '@/db/repo/opportunities'
 import { ASSIGNEES, CLOSE_REASONS, STAGES, SUBSTATES, TASK_KINDS, type Stage, type Substate } from '@/domain/pipeline'
+import { createOpportunitySchema } from '@/lib/opportunity-schema'
 import { closeSchema, type CloseInput } from './close-schema'
 import { failure, localDateTime, type ActionError } from './local-date'
 
-const createSchema = z.object({
-  companyName: z.string().trim().min(1, 'Escribe la empresa'),
-  title: z.string().trim().min(1, 'Escribe el título'),
-  url: z.string().trim().optional(),
-  description: z.string().trim().optional(),
-  strategyId: z.number().int().positive().optional(),
-})
-
-export type CreateOpportunityInput = z.input<typeof createSchema>
+export type CreateOpportunityInput = z.input<typeof createOpportunitySchema>
 
 function refresh(id?: number) {
   revalidatePath('/')
@@ -29,11 +22,11 @@ export async function createOpportunityAction(
   input: CreateOpportunityInput,
 ): Promise<{ ok: true; id: number } | { ok: false; duplicateOfId: number } | ActionError> {
   try {
-    const data = createSchema.parse(input)
+    const data = createOpportunitySchema.parse(input)
     const result = createOpportunity(getDb(), {
       companyName: data.companyName,
       title: data.title,
-      url: data.url || undefined,
+      url: data.url ?? undefined,
       description: data.description || undefined,
       strategyId: data.strategyId,
     })

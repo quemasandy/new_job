@@ -31,6 +31,12 @@ describe('factsSchema', () => {
     })
   })
 
+  it('keeps an http(s) verification link and rejects anything else', () => {
+    expect(factsSchema.parse({ ...base(), verifiedUrl: 'https://acme.example/empleos/1' }).verifiedUrl).toBe('https://acme.example/empleos/1')
+    expect(() => factsSchema.parse({ ...base(), verifiedUrl: 'javascript:alert(1)' }))
+      .toThrow('La URL de verificación debe ser un enlace (https://…)')
+  })
+
   it('rejects bad salaries, dates and unknown modes with a Spanish message', () => {
     expect(() => factsSchema.parse({ ...base(), salaryMin: '12,5' })).toThrow('entero')
     expect(() => factsSchema.parse({ ...base(), postedAt: '2026-02-30' })).toThrow('Fecha inválida')

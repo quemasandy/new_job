@@ -2,6 +2,7 @@ import { z } from 'zod'
 import type { OpportunityFacts } from '@/db/repo/opportunities'
 import { OPPORTUNITY_KINDS, PRIORITIES } from '@/domain/pipeline'
 import { VALUE_LABELS } from '@/domain/rules'
+import { httpUrl } from '@/lib/url-schema'
 import { localDate } from './local-date'
 
 // The Datos form, as raw form values (strings) → OpportunityFacts. Kept out of the 'use server'
@@ -24,7 +25,7 @@ const date = z.union([z.literal('').transform(() => null), localDate])
 export const factsSchema = z.object({
   postedAt: date,
   verified: z.boolean(),
-  verifiedUrl: text,
+  verifiedUrl: httpUrl('La URL de verificación'),
   remoteFromCountry: choice(['yes', 'no']),
   remoteNote: text,
   /** None checked ⇒ null (sin dato), never []. */
