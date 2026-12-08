@@ -11,9 +11,14 @@ export function useRun() {
   function run<T extends { ok: true }>(action: () => Promise<T | ActionError>, onOk?: (result: T) => void) {
     setError(null)
     start(async () => {
-      const r = await action()
-      if (r.ok) onOk?.(r)
-      else setError(r.error)
+      try {
+        const r = await action()
+        if (r.ok) onOk?.(r)
+        else setError(r.error)
+      } catch {
+        // A rejected action (e.g. a request over the body limit) must not reach the error boundary.
+        setError('No se pudo completar la acción. Intenta de nuevo.')
+      }
     })
   }
   return { error, setError, pending, run }

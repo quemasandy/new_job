@@ -3,6 +3,7 @@
 import { useRef, useState, type FormEvent } from 'react'
 import { addCvVersionAction, setCvStatusAction } from '@/app/actions/profile'
 import type { CvVersion } from '@/db/schema'
+import { cvSizeError } from '@/lib/cv-limits'
 import { Badge } from '../ui/badge'
 import { Button } from '../ui/button'
 import { Field, Input } from '../ui/field'
@@ -35,13 +36,15 @@ function VersionRow({ version }: { version: CvVersion }) {
 export function CvVersionsSection({ versions }: { versions: CvVersion[] }) {
   const [label, setLabel] = useState('')
   const file = useRef<HTMLInputElement>(null)
-  const { error, pending, run } = useRun()
+  const { error, setError, pending, run } = useRun()
 
   function submit(e: FormEvent<HTMLFormElement>) {
     e.preventDefault()
     const data = new FormData()
     data.set('label', label)
     const chosen = file.current?.files?.[0]
+    const tooBig = chosen ? cvSizeError(chosen.size) : null
+    if (tooBig) return setError(tooBig)
     if (chosen) data.set('file', chosen)
     run(() => addCvVersionAction(data), () => {
       setLabel('')

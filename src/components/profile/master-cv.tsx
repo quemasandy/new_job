@@ -3,6 +3,7 @@
 import { FileUp } from 'lucide-react'
 import { useRef, useState } from 'react'
 import { extractCvPdfAction, saveMasterCvAction } from '@/app/actions/profile'
+import { cvSizeError } from '@/lib/cv-limits'
 import { Button } from '../ui/button'
 import { Field, Textarea } from '../ui/field'
 import { FormError, Section } from '../opportunity/section'
@@ -19,6 +20,13 @@ export function MasterCvSection({ masterCv }: { masterCv: string }) {
 
   function importPdf(file: File | undefined) {
     if (!file) return
+    const tooBig = cvSizeError(file.size)
+    if (tooBig) {
+      setImported(false)
+      upload.setError(tooBig)
+      if (input.current) input.current.value = ''
+      return
+    }
     const data = new FormData()
     data.set('file', file)
     setImported(false)

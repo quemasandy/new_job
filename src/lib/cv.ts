@@ -1,7 +1,6 @@
 import { extractText, getDocumentProxy } from 'unpdf'
+import { CV_SIZE_ERROR, MAX_CV_BYTES } from './cv-limits'
 
-export const MAX_CV_BYTES = 5 * 1024 * 1024
-export const CV_SIZE_ERROR = 'El archivo supera 5 MB.'
 export const CV_EXTRACT_ERROR = 'No se pudo extraer texto del PDF. Pega tu CV como texto.'
 
 export type CvText = { ok: true; text: string } | { ok: false; error: string }
