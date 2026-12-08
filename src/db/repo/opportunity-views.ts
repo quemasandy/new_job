@@ -70,11 +70,11 @@ export type PipelineCard = {
   stageChangedAt: Date
 }
 
-/** The marks a lead carries on the board card and on its page. */
+/** The marks a lead carries on the board card and on its page ("Por validar" only while active). */
 export function leadFlags(o: Opportunity, openBlockers: number): PipelineCard['flags'] {
   return {
     verified: o.verified,
-    needsValidation: openBlockers > 0,
+    needsValidation: o.status === 'active' && openBlockers > 0,
     readyToApply: o.status === 'active' && o.qualification?.kind === 'ready' && openBlockers === 0
       && (o.stage === 'qualified' || o.stage === 'preparing'),
     readyWithoutAsking: o.readyWithoutAsking,
@@ -152,7 +152,7 @@ export function listPipeline(db: DB, filter: PipelineFilter): PipelineCard[] {
 
   return rows
     .map((r) => toCard(r.opp, r.companyName, r.strategyName, nextTasks.get(r.opp.id), blockerCounts.get(r.opp.id) ?? 0))
-    .filter((c) => !filter.onlyNeedsValidation || c.openBlockers > 0)
+    .filter((c) => !filter.onlyNeedsValidation || c.flags.needsValidation)
     .sort((a, b) =>
       PRIORITIES.indexOf(a.priority) - PRIORITIES.indexOf(b.priority) || dueTime(a) - dueTime(b) || a.id - b.id)
 }

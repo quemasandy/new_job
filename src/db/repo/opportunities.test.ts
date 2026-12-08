@@ -79,6 +79,8 @@ function keepDespite(db: DB, blocker: Blocker, now: Date) {
   db.update(blockers).set({ resolvedAt: now, resolutionNote: 'Mantener' }).where(eq(blockers.id, blocker.id)).run()
   return requalify(db, opp.id, {}, now)
 }
+const addBlocker = (db: DB, opportunityId: number, description: string) =>
+  db.insert(blockers).values({ opportunityId, description, kind: 'manual', resolver: 'me', createdAt: NOW, updatedAt: NOW }).run()
 const confirmRuleIds = (db: DB, id: number) =>
   openBlockers(db, id).filter((b) => b.kind === 'approval').map((b) => b.ruleId).sort()
 
@@ -330,6 +332,28 @@ describe('reevaluateCompany', () => {
     expect(openBlockers(db, opp.id)).toEqual([expect.objectContaining({ kind: 'approval', ruleId: expect.any(String) })])
     expect(openBlockers(db, preparing.id)).toEqual([])
     expect(openBlockers(db, other.id)).toEqual([])
+  })
+})
+
+describe('"Por validar" only on active leads', () => {
+  it('a won or closed lead with blockers left open is not flagged nor listed as "Por validar"', () => {
+    const { db } = setup()
+    const won = create(db, { title: 'Ganada', stage: 'offer' })
+    addBlocker(db, won.id, 'Falta el contrato firmado')
+    moveStage(db, won.id, 'hired', {}, NOW)
+    const closed = create(db, { title: 'Cerrada' })
+    addBlocker(db, closed.id, 'Falta la banda')
+    closeOpportunity(db, closed.id, 'paused', {}, NOW)
+    const active = create(db, { title: 'Activa' })
+    addBlocker(db, active.id, 'Falta la zona horaria')
+
+    const board = listPipeline(db, { archived: false })
+    const flag = (cards: typeof board, id: number) => cards.find((c) => c.id === id)!.flags.needsValidation
+    expect(flag(board, won.id)).toBe(false)
+    expect(flag(board, active.id)).toBe(true)
+    expect(flag(listPipeline(db, { archived: true }), closed.id)).toBe(false)
+    expect(listPipeline(db, { archived: false, onlyNeedsValidation: true }).map((c) => c.id)).toEqual([active.id])
+    expect(listPipeline(db, { archived: true, onlyNeedsValidation: true })).toEqual([])
   })
 })
 
