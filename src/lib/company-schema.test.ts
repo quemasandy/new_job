@@ -1,4 +1,7 @@
 import { describe, expect, it } from 'vitest'
+import { findOrCreateCompany } from '@/db/repo/companies'
+import { updateFacts } from '@/db/repo/opportunities'
+import { createTestDb, createTestLead, goodFacts } from '@/db/testing'
 import { companyFormSchema } from './company-schema'
 
 const base = { name: ' Acme ' }
@@ -18,11 +21,16 @@ describe('companyFormSchema', () => {
     expect(msg({ name: '  ' })).toBe('La empresa necesita un nombre')
   })
 
-  it('accepts a rating with comma or dot, one decimal, 0 to 5', () => {
-    const rate = (r: string) => companyFormSchema.parse({ ...base, reputationRating: r, reputationOrigin: 'manual' }).reputationRating
+  it('accepts a rating with comma or dot, up to two decimals, 0 to 5', () => {
+    const rate = (r: string | number) => companyFormSchema.parse({ ...base, reputationRating: r, reputationOrigin: 'manual' }).reputationRating
     expect(rate('4,2')).toBe(4.2)
     expect(rate('4.2')).toBe(4.2)
-    expect(rate('3.75')).toBe(3.8)
+    expect(rate('3,75')).toBe(3.75)
+    expect(rate('3.75')).toBe(3.75)
+    expect(rate('3,750')).toBe(3.75)
+    expect(rate(4.35)).toBe(4.35)
+    expect(msg({ ...base, reputationRating: '3,755', reputationOrigin: 'manual' })).toBe('Usa como máximo 2 decimales')
+    expect(msg({ ...base, reputationRating: 3.755, reputationOrigin: 'manual' })).toBe('Usa como máximo 2 decimales')
     expect(msg({ ...base, reputationRating: '5,5', reputationOrigin: 'manual' })).toBe('La nota va de 0 a 5')
     expect(msg({ ...base, reputationRating: 'x', reputationOrigin: 'manual' })).toBe('La nota va de 0 a 5')
   })
@@ -57,5 +65,26 @@ describe('companyFormSchema', () => {
 
   it('checks URLs', () => {
     expect(msg({ ...base, website: 'acme' })).toBe('El sitio web debe ser un enlace (https://…)')
+  })
+})
+
+describe('a 3,75 rating against the template rule "Reputación < 3.75 → Alerta"', () => {
+  const fired = (rating: string, effect: string) => {
+    const db = createTestDb()
+    const { reputationRating } = companyFormSchema.parse({ name: 'Nimbus Labs', reputationRating: rating, reputationOrigin: 'manual' })
+    findOrCreateCompany(db, 'Nimbus Labs', { reputationRating })
+    const lead = createTestLead(db)
+    const { opportunity } = updateFacts(db, lead.id, goodFacts())
+    return opportunity.ruleResult!.fired.filter((f) => f.effect === effect).map((f) => f.label)
+  }
+
+  it('does not alert at 3,75 and alerts at 3,74', () => {
+    expect(fired('3,75', 'alert')).toEqual([])
+    expect(fired('3,74', 'alert')).toEqual([expect.stringContaining('Reputación')])
+  })
+
+  it('a 3,95 is not rounded up into "Reputación ≥ 4 → lista sin preguntar"', () => {
+    expect(fired('3,95', 'ready_without_asking')).toEqual([])
+    expect(fired('4', 'ready_without_asking')).toEqual([expect.stringContaining('Reputación')])
   })
 })

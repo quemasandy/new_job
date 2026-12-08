@@ -59,7 +59,7 @@ export function formatSchedule(schedule: { days: number[]; time: string }): stri
 
 /** "4,2 ★ (310)" — the rating with a decimal comma, reviews when known. */
 export function formatReputation(rating: number, reviews: number | null): string {
-  const r = new Intl.NumberFormat('es', { minimumFractionDigits: 1, maximumFractionDigits: 1 }).format(rating)
+  const r = new Intl.NumberFormat('es', { minimumFractionDigits: 1, maximumFractionDigits: 2 }).format(rating)
   return reviews === null ? `${r} ★` : `${r} ★ (${reviews})`
 }
 

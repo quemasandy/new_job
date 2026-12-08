@@ -89,7 +89,7 @@ export function CompanyDialog({ company, onClose }: { company: Company | null; o
         </label>
         <fieldset className="grid gap-3 rounded-md border border-line p-3 sm:grid-cols-2">
           <legend className="px-1 text-[13px] font-medium text-ink-soft">Reputación</legend>
-          <Field htmlFor="co-rating" label="Nota (0 a 5)" hint="Un decimal; coma o punto.">
+          <Field htmlFor="co-rating" label="Nota (0 a 5)" hint="Hasta 2 decimales; coma o punto.">
             <Input id="co-rating" inputMode="decimal" value={v.reputationRating} onChange={(e) => set({ reputationRating: e.target.value })} placeholder="4,2" autoComplete="off" />
           </Field>
           <Field htmlFor="co-reviews" label="Reseñas">

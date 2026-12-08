@@ -32,6 +32,7 @@ describe('strategy and company formats', () => {
     expect(formatSchedule({ days: [], time: '09:00' })).toBe('Sin días')
     expect(formatReputation(4.2, 310)).toBe('4,2 ★ (310)')
     expect(formatReputation(4, null)).toBe('4,0 ★')
+    expect(formatReputation(3.75, 12)).toBe('3,75 ★ (12)')
     expect(formatReevaluation({ changed: 3, wouldDiscard: 1 }))
       .toBe('Reevaluadas: 3 con cambios · 1 quedarían descartadas (tienen un bloqueo para que confirmes)')
   })

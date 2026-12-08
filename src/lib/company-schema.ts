@@ -13,7 +13,7 @@ const url = (label: string) => z.string().trim().optional().transform((v, ctx) =
   return z.NEVER
 })
 
-/** The company form: raw text in, a CompanyInput out (rating as a number with one decimal). */
+/** The company form: raw text in, a CompanyInput out (rating as a number with up to two decimals). */
 export const companyFormSchema = z.object({
   name: z.string().trim().min(1, 'La empresa necesita un nombre'),
   website: url('El sitio web'),
@@ -30,7 +30,12 @@ export const companyFormSchema = z.object({
       ctx.addIssue({ code: 'custom', message: 'La nota va de 0 a 5' })
       return z.NEVER
     }
-    return Math.round(n * 10) / 10
+    // Never rounded: 3,95 must not become a 4 that a "≥ 4" rule would see.
+    if (Math.abs(Math.round(n * 100) - n * 100) > 1e-9) {
+      ctx.addIssue({ code: 'custom', message: 'Usa como máximo 2 decimales' })
+      return z.NEVER
+    }
+    return Math.round(n * 100) / 100
   }),
   reputationReviews: z.union([z.string(), z.number()]).nullish().transform((v, ctx) => {
     if (v === null || v === undefined || String(v).trim() === '') return null
