@@ -22,12 +22,12 @@ describe('addContact', () => {
     const company = findOrCreateCompany(db, 'Orbital Pay')
     const ana = addContact(db, {
       companyId: company.id, name: ' Ana Torres ', role: 'Tech Recruiter', kind: 'recruiter',
-      sourceUrl: 'https://orbital.dev/team', email: 'ana@orbital.dev', emailSourceUrl: 'https://orbital.dev/careers',
+      sourceUrl: 'https://orbital.example/team', email: 'ana@orbital.example', emailSourceUrl: 'https://orbital.example/careers',
       notes: 'Responde rápido',
     }, { author: 'agent' }, NOW)
     expect(ana).toMatchObject({
-      companyId: company.id, name: 'Ana Torres', role: 'Tech Recruiter', kind: 'recruiter', email: 'ana@orbital.dev',
-      emailSourceUrl: 'https://orbital.dev/careers', lastContactAt: null, createdAt: NOW,
+      companyId: company.id, name: 'Ana Torres', role: 'Tech Recruiter', kind: 'recruiter', email: 'ana@orbital.example',
+      emailSourceUrl: 'https://orbital.example/careers', lastContactAt: null, createdAt: NOW,
     })
     expect(activitiesOf(db, 'contact_added')).toEqual([expect.objectContaining({
       companyId: company.id, contactId: ana.id, opportunityId: null, author: 'agent', summary: 'Contacto agregado: Ana Torres',
@@ -37,9 +37,9 @@ describe('addContact', () => {
   it('an email without the page where it was published is rejected, writing nothing', () => {
     const db = createTestDb()
     const company = findOrCreateCompany(db, 'Orbital Pay')
-    expect(() => addContact(db, { companyId: company.id, name: 'Ana', email: 'ana@orbital.dev' }, {}, NOW))
+    expect(() => addContact(db, { companyId: company.id, name: 'Ana', email: 'ana@orbital.example' }, {}, NOW))
       .toThrow('Solo se guardan correos publicados: agrega la fuente')
-    expect(() => addContact(db, { companyId: company.id, name: 'Ana', email: 'ana@orbital.dev', emailSourceUrl: '  ' }, {}, NOW))
+    expect(() => addContact(db, { companyId: company.id, name: 'Ana', email: 'ana@orbital.example', emailSourceUrl: '  ' }, {}, NOW))
       .toThrow('Solo se guardan correos publicados: agrega la fuente')
     expect(db.select().from(contacts).all()).toEqual([])
     expect(activitiesOf(db, 'contact_added')).toEqual([])
