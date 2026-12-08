@@ -19,6 +19,8 @@
   --color-warn-tint: #f5e8c8;
   --color-ok: #20653f;
   --color-ok-tint: #d9eddf;
+  /* Dashboard marks: one sequential blue (validated with the dataviz ordinal check). */
+  --color-viz: #2d68a1;
 
   --font-sans: ui-sans-serif, system-ui, -apple-system, "Segoe UI", Roboto, "Helvetica Neue", sans-serif;
   --font-display: Charter, "Iowan Old Style", "Palatino Linotype", Georgia, serif;
