@@ -67,3 +67,25 @@ export function formatReputation(rating: number, reviews: number | null): string
 export function formatReevaluation({ changed, wouldDiscard }: { changed: number; wouldDiscard: number }): string {
   return `Reevaluadas: ${changed} con cambios · ${wouldDiscard} quedarían descartadas (tienen un bloqueo para que confirmes)`
 }
+
+const decimal = (digits: number) =>
+  new Intl.NumberFormat('es', { minimumFractionDigits: digits, maximumFractionDigits: digits })
+
+/** "20,0 %" for a 0–1 rate; no base (null) ⇒ "—". */
+export function formatPercent(rate: number | null, digits = 1): string {
+  if (rate === null || !Number.isFinite(rate)) return '—'
+  return `${decimal(digits).format(rate * 100)} %`
+}
+
+/** "30,00" — a plain number with a decimal comma; not finite ⇒ "—". */
+export function formatDecimal(n: number, digits = 2): string {
+  return Number.isFinite(n) ? decimal(digits).format(n) : '—'
+}
+
+/** Difference between two rates in percentage points: "+12,5 pp", "−5,0 pp", "0,0 pp". */
+export function formatPoints(diff: number | null): string {
+  if (diff === null || !Number.isFinite(diff)) return '—'
+  const pts = Math.round(diff * 1000) / 10
+  if (pts === 0) return '0,0 pp'
+  return `${pts > 0 ? '+' : '−'}${decimal(1).format(Math.abs(pts))} pp`
+}

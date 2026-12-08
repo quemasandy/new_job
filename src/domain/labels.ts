@@ -34,3 +34,7 @@ export const OFFER_DECISION_LABELS = {
 export const SALARY_TYPE_LABELS = { published: 'Publicado', estimated: 'Estimado', offer: 'Oferta' } as const
 
 export const SALARY_PERIOD_LABELS = { hour: 'Hora', month: 'Mes', year: 'Año' } as const
+
+export const LEAD_SOURCE_LABELS: Record<string, string> = {
+  manual: 'Manual', import: 'Importación', agent: 'Agente',
+}

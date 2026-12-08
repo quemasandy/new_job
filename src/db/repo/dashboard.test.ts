@@ -182,4 +182,45 @@ describe('loadDashboardData', () => {
     createTestLead(db, { title: 'Futura' }, addDays(NOW, 3))
     expect(loadDashboardData(db, {}, NOW).discoveredLast14d).toBe(0)
   })
+
+  describe('applications and recentFeedback', () => {
+    it('lists every application of included leads with its response date', () => {
+      const db = createTestDb()
+      const a = createTestLead(db, { title: 'A', stage: 'preparing' }, ago(30))
+      const b = createTestLead(db, { title: 'B', companyName: 'Otra', stage: 'preparing' }, ago(5))
+      recordApplication(db, a.id, { channel: 'ats', sentAt: ago(20) }, {}, ago(20))
+      markResponse(db, 1, ago(18), {}, ago(18))
+      recordApplication(db, b.id, { channel: 'referral', sentAt: ago(2) }, {}, ago(2))
+
+      expect(loadDashboardData(db, {}, NOW).applications).toEqual([
+        { channel: 'ats', respondedAt: ago(18) },
+        { channel: 'referral', respondedAt: null },
+      ])
+      expect(loadDashboardData(db, { from: ago(10) }, NOW).applications).toEqual([
+        { channel: 'referral', respondedAt: null },
+      ])
+    })
+
+    it('returns the newest 10 closed leads that have feedback text', () => {
+      const db = createTestDb()
+      for (let i = 0; i < 12; i += 1) {
+        const lead = createTestLead(db, { title: `L${i}`, companyName: `Co ${i}` }, ago(40))
+        closeOpportunity(db, lead.id, 'rejected', {
+          companyFeedback: i === 11 ? '   ' : `dijo ${i}`,
+          ourHypotheses: i === 11 ? '' : undefined,
+        }, ago(30 - i))
+      }
+      const noText = createTestLead(db, { title: 'Sin texto' }, ago(40))
+      closeOpportunity(db, noText.id, 'rejected', {}, ago(1))
+
+      const { recentFeedback } = loadDashboardData(db, {}, NOW)
+      expect(recentFeedback).toHaveLength(10)
+      expect(recentFeedback[0]).toMatchObject({
+        title: 'L10', companyName: 'Co 10', reason: 'rejected', companyFeedback: 'dijo 10', ourHypotheses: null,
+      })
+      expect(recentFeedback[0].closedAt).toEqual(ago(20))
+      expect(recentFeedback.map((f) => f.title)).not.toContain('Sin texto')
+      expect(recentFeedback.map((f) => f.title)).not.toContain('L11')
+    })
+  })
 })

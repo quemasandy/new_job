@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { formatDay, formatDue, formatReevaluation, formatReputation, formatSchedule, formatUsdMonth, overdueBy, toLocalInput } from './format'
+import { formatDecimal, formatDay, formatDue, formatPercent, formatPoints, formatReevaluation, formatReputation, formatSchedule, formatUsdMonth, overdueBy, toLocalInput } from './format'
 
 describe('formatUsdMonth', () => {
   it('groups thousands with a dot, always', () => {
@@ -34,5 +34,26 @@ describe('strategy and company formats', () => {
     expect(formatReputation(4, null)).toBe('4,0 ★')
     expect(formatReevaluation({ changed: 3, wouldDiscard: 1 }))
       .toBe('Reevaluadas: 3 con cambios · 1 quedarían descartadas (tienen un bloqueo para que confirmes)')
+  })
+})
+
+describe('dashboard number formats', () => {
+  it('formats a rate as a percent with a decimal comma', () => {
+    expect(formatPercent(0.2)).toBe('20,0 %')
+    expect(formatPercent(1 / 3)).toBe('33,3 %')
+    expect(formatPercent(0.1234, 0)).toBe('12 %')
+    expect(formatPercent(0)).toBe('0,0 %')
+    expect(formatPercent(null)).toBe('—')
+  })
+  it('formats decimals in es locale', () => {
+    expect(formatDecimal(30, 2)).toBe('30,00')
+    expect(formatDecimal(0.9900000001, 2)).toBe('0,99')
+    expect(formatDecimal(Number.NaN, 2)).toBe('—')
+  })
+  it('formats a difference in percentage points with its sign', () => {
+    expect(formatPoints(0.125)).toBe('+12,5 pp')
+    expect(formatPoints(-0.05)).toBe('−5,0 pp')
+    expect(formatPoints(0)).toBe('0,0 pp')
+    expect(formatPoints(null)).toBe('—')
   })
 })

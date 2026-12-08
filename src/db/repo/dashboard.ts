@@ -4,7 +4,7 @@ import { countLastNDays, type FunnelLead } from '../../domain/funnel'
 import {
   bucketDaysSincePosted, bucketScore, type AppliedLead, type GroupDimension, type JourneyInput,
 } from '../../domain/insights'
-import { CHANNEL_LABELS, maxStageReached, stageIndex, type CloseReason, type Stage } from '../../domain/pipeline'
+import { CHANNEL_LABELS, maxStageReached, type Channel, stageIndex, type CloseReason, type Stage } from '../../domain/pipeline'
 import type { DB } from '../client'
 import {
   activities, applications, blockers, companies, contacts, cvVersions, offers, opportunities, strategies,
@@ -32,9 +32,23 @@ export type DashboardData = {
   discoveredLast14d: number
   offerSalariesUsdMonth: number[]
   applicationDates: Date[]
+  /** Every application of the included leads (for the per-channel response rate). */
+  applications: { channel: Channel; respondedAt: Date | null }[]
+  /** Newest 10 closed leads with a text from the company or our own hypotheses. */
+  recentFeedback: DashboardFeedback[]
   interviewDates: Date[]
   profile: Profile
   settings: Settings
+}
+
+export type DashboardFeedback = {
+  id: number
+  title: string
+  companyName: string
+  closedAt: Date
+  reason: CloseReason
+  companyFeedback: string | null
+  ourHypotheses: string | null
 }
 
 type StageEvent = { at: Date; to: Stage }
@@ -86,10 +100,12 @@ export function loadDashboardData(db: DB, filter: DashboardFilter = {}, now = ne
     contactKind: string | null
   }>()
   const applicationDates: Date[] = []
+  const applicationList: DashboardData['applications'] = []
   const applicationRows = db.select({
     opportunityId: applications.opportunityId,
     channel: applications.channel,
     sentAt: applications.sentAt,
+    respondedAt: applications.respondedAt,
     cvLabel: cvVersions.label,
     contactKind: contacts.kind,
   })
@@ -101,6 +117,7 @@ export function loadDashboardData(db: DB, filter: DashboardFilter = {}, now = ne
   for (const a of applicationRows) {
     if (!ids.has(a.opportunityId)) continue
     applicationDates.push(a.sentAt)
+    applicationList.push({ channel: a.channel, respondedAt: a.respondedAt })
     if (!firstApplication.has(a.opportunityId)) firstApplication.set(a.opportunityId, a)
   }
 
@@ -115,6 +132,8 @@ export function loadDashboardData(db: DB, filter: DashboardFilter = {}, now = ne
   const discardReasons: string[] = []
   const closed: { reason: CloseReason; maxStage: Stage }[] = []
   const interviewDates: Date[] = []
+  const feedback: DashboardFeedback[] = []
+  const text = (v: string | null) => (v !== null && v.trim() !== '' ? v : null)
 
   for (const { opp, companyName, industry, strategyName } of included) {
     const events = eventsByLead.get(opp.id) ?? []
@@ -137,6 +156,14 @@ export function loadDashboardData(db: DB, filter: DashboardFilter = {}, now = ne
     if (opp.status === 'closed' && opp.closeReason) {
       closed.push({ reason: opp.closeReason, maxStage })
       if (opp.closeReason === 'discarded' && opp.closeNote) discardReasons.push(opp.closeNote)
+      const companyFeedback = text(opp.companyFeedback)
+      const ourHypotheses = text(opp.ourHypotheses)
+      if (opp.closedAt && (companyFeedback || ourHypotheses)) {
+        feedback.push({
+          id: opp.id, title: opp.title, companyName, closedAt: opp.closedAt, reason: opp.closeReason,
+          companyFeedback, ourHypotheses,
+        })
+      }
     }
 
     const first = firstApplication.get(opp.id)
@@ -165,6 +192,8 @@ export function loadDashboardData(db: DB, filter: DashboardFilter = {}, now = ne
     discoveredLast14d,
     offerSalariesUsdMonth,
     applicationDates,
+    applications: applicationList,
+    recentFeedback: feedback.sort((a, b) => b.closedAt.getTime() - a.closedAt.getTime() || b.id - a.id).slice(0, 10),
     interviewDates,
     profile: getProfile(db),
     settings: getSettings(db),
