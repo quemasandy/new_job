@@ -87,7 +87,8 @@ const removeSidecars = (file: string) => Promise.all(['-wal', '-shm'].map((x) =>
  * copied next to the live file and validated there; only then, in one synchronous step with no
  * await (so nothing can reopen the database halfway), the handle is closed, the file renamed over
  * the live one and reopened. Any failure before the rename leaves the live database untouched.
- * Migrations run on reopening, so an older backup is upgraded.
+ * Migrations run on reopening, so an older backup is upgraded. The backup settings stay the current
+ * ones (folder and kept count; the last backup is the safety copy), and the restore is logged.
  */
 export async function restoreBackup(
   dir: string,
@@ -117,6 +118,8 @@ export async function restoreBackup(
     throw e instanceof Error && e.message === INVALID_BACKUP ? e : new Error('No se pudo restaurar el respaldo; tus datos siguen intactos')
   }
 
+  const { backupDir, backupKeep } = getSettings(getDb())
+
   // Critical section: synchronous on purpose.
   closeDb()
   try {
@@ -125,11 +128,15 @@ export async function restoreBackup(
   } finally {
     getDb() // reopens (and migrates) whatever is in place: the restored file, or the untouched live one
   }
-  logActivity(getDb(), {
-    type: 'backup_restored',
-    author: 'me',
-    summary: `Datos restaurados desde ${file}; copia previa ${path.basename(safetyCopy)}`,
-    data: { file, safetyCopy: path.basename(safetyCopy) },
-  }, now)
+  const db = getDb()
+  db.transaction(() => {
+    updateSettings(db, { backupDir, backupKeep, lastBackupAt: now })
+    logActivity(db, {
+      type: 'backup_restored',
+      author: 'me',
+      summary: `Datos restaurados desde ${file}; copia previa ${path.basename(safetyCopy)}`,
+      data: { file, safetyCopy: path.basename(safetyCopy) },
+    }, now)
+  })
   return { safetyCopy }
 }

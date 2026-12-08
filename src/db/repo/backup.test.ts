@@ -115,6 +115,16 @@ describe('restoreBackup', () => {
     })])
   })
 
+  it('keeps the current backup folder, kept count and last backup (the safety copy) after a restore', async () => {
+    process.env.JAS_DB_PATH = path.join(dir, 'live', 'jas.db')
+    const backups = path.join(dir, 'respaldos')
+    await backupNow(getDb(), backups, local(2026, 12, 8)) // this file holds backupDir null, backupKeep 30
+    updateSettings(getDb(), { backupDir: backups, backupKeep: 7 })
+    const now = new Date(2026, 11, 9, 8, 30, 15)
+    await restoreBackup(backups, 'jas-2026-12-08.db', { now })
+    expect(getSettings(getDb())).toMatchObject({ backupDir: backups, backupKeep: 7, lastBackupAt: now })
+  })
+
   it('rejects path traversal, odd names, missing files and non-SQLite files', async () => {
     process.env.JAS_DB_PATH = path.join(dir, 'live', 'jas.db')
     const backups = path.join(dir, 'respaldos')
