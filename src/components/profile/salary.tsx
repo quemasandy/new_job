@@ -1,5 +1,6 @@
 'use client'
 
+import Link from 'next/link'
 import { useState } from 'react'
 import { saveSalaryAction } from '@/app/actions/profile'
 import type { Profile } from '@/db/schema'
@@ -23,6 +24,10 @@ export function SalarySection({ profile }: { profile: Profile }) {
             <Input id="sa-floor" type="number" inputMode="numeric" min={1} step={1} value={floor} onChange={(e) => setFloor(e.target.value)} required />
           </Field>
         </div>
+        <p className="text-xs text-ink-faint">
+          Las reglas de salario de cada estrategia se editan en{' '}
+          <Link href="/estrategias" className="text-accent underline-offset-2 hover:underline">Estrategias</Link>.
+        </p>
         <SaveBar pending={pending} error={error} notice={notice} label="Guardar salario" />
       </form>
     </Section>
